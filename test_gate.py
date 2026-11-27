@@ -118,3 +118,7 @@ class GateHttpTests(unittest.TestCase):
     def test_races_stay_open_to_locked_accounts(self) -> None:
         who = self.user("gaterace")
         self.assertEqual(self.req(who, "GET", "/races")[0], 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
