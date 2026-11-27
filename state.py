@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 import categories
 import notes
-from achievements import Progress, earned_ids
+from achievements import FEATS, Progress, earned_ids, feat_of
 from achievements import one as achievement_json
 from emotes import EMOTE_GAP_SECONDS, EMOTE_IDS
 from hints import LocalWallet, find_element, hint_can_make, hint_recipe, hint_try
@@ -208,6 +208,7 @@ class GameState:
                                 for q in RARITY_CUTS) if depth_ranking else (1, 1, 1)
         self._wallet = hint_wallet or LocalWallet()        # a solo game's hints left (an account-wide balance, see solo.py)
         self._hints = {"total": 0}                         # hints this solo game has used, for the achievement
+        self._feats: set[str] = set()                      # combination feats made in this game (achievements.FEATS)
         self._hint_reward: dict[str, int] | None = None    # set when finishing this challenge paid a hint
         self._stats: dict[str, dict[str, int]] = {}        # casefolded player name -> {"tries", "misses"}, for the awards
         self._first_finder: str | None = None              # who made the game's first discovery
@@ -549,7 +550,8 @@ class GameState:
             discovered=len(self._discovered) - len(self.book.starters), complete=complete,
             deepest=max((self._depth.get(e, 0) for e in self._discovered), default=0),
             djinn=self._genie_unlocked_at is not None, wishes=self._genie_used,
-            time=self._time is not None and self._time in self._discovered, hints=self._hints["total"])
+            time=self._time is not None and self._time in self._discovered, hints=self._hints["total"],
+            feats=frozenset(self._feats))
         try:
             new = self.solo(self.export(), found, len(collectable), complete, earned_ids(progress))
         except Exception as exc:
@@ -868,7 +870,7 @@ class GameState:
                 "discovered": dict(self._discovered),
                 "genie": {"unlocked_at": self._genie_unlocked_at, "used": self._genie_used},
                 "players": list(self._player_names),
-                **({"hints": dict(self._hints)} if self.solo is not None else {}),
+                **({"hints": dict(self._hints), "feats": sorted(self._feats)} if self.solo is not None else {}),
             }
 
     def restore(self, data: dict[str, Any]) -> None:
@@ -892,6 +894,8 @@ class GameState:
             hints = data.get("hints")
             total = hints.get("total") if isinstance(hints, dict) else None
             self._hints = {"total": total if isinstance(total, int) and not isinstance(total, bool) and total >= 0 else 0}
+            feats = data.get("feats")
+            self._feats = {f for f in feats if isinstance(f, str) and f in FEATS} if isinstance(feats, list) else set()
             names = data.get("players")
             if isinstance(names, list):
                 self._player_names = [n[:MAX_NAME_LEN] for n in names if isinstance(n, str) and n.strip()][:50]
@@ -1324,6 +1328,9 @@ class GameState:
             genie_before = self._genie_status()
             base = len(self._discovered)
             new = self._record(player, results)
+            feat = feat_of(element_a, b.element)
+            if feat is not None:
+                self._feats.add(feat)
 
             removed = [b.id] + ([a.id] if a is not None else [])
             for tile_id in removed:

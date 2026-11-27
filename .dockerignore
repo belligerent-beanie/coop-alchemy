@@ -14,6 +14,7 @@ bench_*.py
 aigen
 # the private recipe book and pictures live in the data volume (/data/recipes.json, /data/elements), never in the image
 recipes.json
+challenge_pool.json
 recipes.mmd
 recipes.svg
 recipes.html

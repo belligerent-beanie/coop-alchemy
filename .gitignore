@@ -1,5 +1,7 @@
 # The recipe book and the artists' element pictures are private: they are not in the repository (see README "The recipe book")
 recipes.json
+# elements taken out of the book, with the recipes that made them: as private as the book
+challenge_pool.json
 recipes.mmd
 recipes.svg
 recipes.html

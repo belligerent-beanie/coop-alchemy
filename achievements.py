@@ -19,6 +19,7 @@ class Progress:
     wishes: int          # Djinn wishes used
     time: bool           # Time has been unlocked
     hints: int           # hints used in total
+    feats: frozenset[str] = frozenset()   # combination feats made in this game (see FEATS)
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,19 @@ class Achievement:
     title: str
     description: str
     earned: Callable[[Progress], bool]
+
+
+# Combination feats: an achievement for making one particular combination, whatever it produces or whether its result was already found.
+# feat id -> the two element ids (the recipe book's ids) that must be combined. A feat whose elements are not in the recipe book never fires.
+FEATS: dict[str, tuple[str, str]] = {
+    "moonlight": ("night", "rainbow"),
+}
+_FEAT_BY_PAIR = {frozenset(pair): feat for feat, pair in FEATS.items()}
+
+
+def feat_of(a: str, b: str) -> str | None:
+    """The feat made by combining these two elements, if there is one."""
+    return _FEAT_BY_PAIR.get(frozenset((a, b)))
 
 
 ACHIEVEMENTS: tuple[Achievement, ...] = (
@@ -43,6 +57,8 @@ ACHIEVEMENTS: tuple[Achievement, ...] = (
     Achievement("wish", "✨", "Careful what you wish for", "Use a Djinn wish.", lambda p: p.wishes >= 1),
     Achievement("time", "⏳", "Time flies", "Unlock Time.", lambda p: p.time),
     Achievement("hint", "💡", "A little help", "Use a hint.", lambda p: p.hints >= 1),
+    Achievement("moonlight", "🌙", "Moonlight is just reflected sunlight", "Bring a colour of the day to the dark.",
+                lambda p: "moonlight" in p.feats),
 )
 
 BY_ID = {a.id: a for a in ACHIEVEMENTS}
