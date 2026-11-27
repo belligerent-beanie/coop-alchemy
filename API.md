@@ -98,6 +98,23 @@ this file in the same commit (and add a line to the [change log](#change-log)).
 | `GET /prize/history` | session | `{"windows": [{"window", "target", "won", "route"}]}`: closed windows, newest first, with one way to make each prize from the starting elements. Empty while locked. |
 | `POST /prize/start` | session | `{}` → `{"id", "url"}`: your run at this window's prize, the one in progress or a new one starting from your Almanac without the target. `403` below 100 elements, `409` if the prize is out of reach, `404` if there is none. |
 
+## Built challenges
+
+Challenges players make ("Build your own"). All need a session; building and playing open at 100 elements in the Almanac. Nothing
+played in one reaches any Almanac.
+
+| Method and path | Auth | Body → reply |
+|---|---|---|
+| `GET /build` | none | The builder page. |
+| `GET /build/data` | session | `{"unlocked", "almanac_size", "needed", "elements": [{"id", "label", "emoji"}], "starters", "mine": [{"id", "url", "created", "summary"}], "max"}`: what the builder offers (only what you have found; nothing while locked) and the challenges you keep (10 at most). |
+| `POST /build/create` | session | `{"targets" (1 to 3) or "goal_count", "enable_solo_playbook" or "starting_elements", "custom_elements": [{"id": "custom:…", "label", "emoji"}], "custom_recipes": [{"a", "b", "result"}], "limits": {"combines", "seconds"}, "proof_route": [[a, b]], "allow_retry"}` → `{"id", "url", "summary"}`. `400` if it uses something you have not found or makes no sense, `403` locked, `409` if you keep 10 already or no way to solve it within the limit was found (add `proof_route`), `429` after 30 an hour. |
+| `POST /build/delete` | session | `{"id"}` → `{}`: removes your challenge and everyone's saved play of it, ending runs under way. |
+| `POST /build/shared` | session | `{"id"}` → `{}`: counts that you passed your challenge on (for an achievement). |
+| `GET /c/<id>` | none | A challenge's page, the address in its link. |
+| `GET /c/<id>/info` | session | `{"id", "creator", "yours", "is_completable", "reason" (`locked`, `out_of_reach`, `no_retry` or null), "colour", "almanac_size", "unlock_at", "allow_retry", "playbook", "targets", "goal_count", "limits", "combines", "failed", "won"}`: where you stand with it. Targets are empty while locked. `404` no such challenge, `429` over 30 a minute (shared with `play`). |
+| `POST /c/<id>/play` | session | `{}` → `{"id", "url"}`: your run, the one in progress, a saved one carried on, or a fresh try after running out. `403` locked, out of reach or no retry; `409` already solved. |
+| `POST /c/<id>/report` | session | `{"reason": "name", "behaviour" or "other", "note"}` → `{}`: a report about its maker that names the challenge. `400` your own, `429` too many. |
+
 ## Races
 
 | Endpoint | Auth | Description |
@@ -160,6 +177,7 @@ A ticket works once, so after a dropped connection a page asks for a fresh ticke
 | `tiles_cleared` | `{"pid", "name"}`: who sent the cat. |
 | `race_won` | `{"name"}` |
 | `challenge_done` | `{"target", "streak"}`: you made the prize. `streak` is your best run of days with a win. |
+| `puzzle` | In a built challenge, after every try: `{"code", "creator", "targets", "goal_count", "combines", "max_combines", "seconds_left", "started", "won", "failed"}` (also in `snapshot.puzzle`, `null` elsewhere). |
 | `ended` | `{"by", "saved", "awards": [{"id", "icon", "title", "player", "detail"}]}`: minor awards for a shared game (empty in solo, prize and race games). |
 
 ## Creating recipes and reviewing them
@@ -213,6 +231,8 @@ and names, never password hashes, email addresses, login tokens or client addres
 | `GET /ops/games` | session + admin | `{"games": [{"id", "name", "players", "max_players", "found", "total", "genie", "kind", "private"}], "max_games"}`; `kind` is `game`, `prize` or `race`. |
 | `GET /ops/reports` | session + admin | `{"reports": [{"id", "user", "reason", "note", "game", "count", "first", "at"}]}`, most reported first. Reports are merged per player and reason; there is no reporter in them. They are deleted after 14 days. |
 | `POST /ops/reports/dismiss` | session + admin | `{"id"}` → `{"dismissed": true or false}`. |
+| `GET /ops/challenges` | session + admin | `{"challenges": [{"id", "creator", "created", "names", "players"}]}`: every built challenge, newest first, with the names invented in it. |
+| `POST /ops/challenges/delete` | session + admin | `{"id"}` → `{}`: removes one, with everyone's saved play of it. |
 | `GET /ops/invites` | session + admin | `{"enabled", "codes": [{"id", "note", "created", "used_by", "used_at"}]}`. Codes are stored hashed, so they cannot be shown again. |
 | `POST /ops/invites/create` | session + admin | `{"count"?, "note"?}` → `{"codes": [...]}`, shown only now. `409` if invite codes are not switched on (`--require-invite`). |
 | `POST /ops/invites/revoke` | session + admin | `{"id"}` → `{"revoked": n}`: deletes an unused code. |
@@ -249,6 +269,7 @@ Newest first. Add a line whenever an endpoint, event, status code or option is a
 - **2026-11 (profile)**: `GET /profile`.
 - **2026-11 (achievements)**: `GET /achievements`; the `achievement` event now also reaches players in shared games, prize challenges and races (to the one who earned it); option `--profile-file`; `profile` in the account-deletion summary.
 - **2026-11 (combination feats)**: a new solo achievement, `moonlight`, earned by combining two particular elements (`achievements.FEATS`) whatever the result; it appears in `GET /solo` and `GET /achievements` like any other, and a saved solo game keeps the feats it has made (`feats`).
+- **2026-11 (build your own)**: `GET /build`, `GET /build/data`, `POST /build/create`, `POST /build/delete`, `POST /build/shared`, `GET /c/<id>`, `GET /c/<id>/info`, `POST /c/<id>/play`, `POST /c/<id>/report`, `GET /ops/challenges`, `POST /ops/challenges/delete`; `puzzle` in the `snapshot` and a `puzzle` event; `challenges` in the account-deletion summary; option `--challenges-file`.
 - **2026-11 (prize challenges)**: the daily challenge is replaced. `GET /prize`, `GET /prize/history`, `POST /prize/start` replace the `/daily` endpoints; one solo prize per 12-hour window, played from your Almanac, locked below 100 elements; no scores, boards or attempts. `challenge` in the `snapshot` and the `challenge_done` event changed. Shared games open at 25 elements (`multiplayer.earned` is now the Almanac size). Streaks no longer pay hints. `prize_entries` replaces `daily_entries` after deleting an account. Options `--prizes-file`; `--multiplayer-unlock` is now an Almanac size.
 - **2026-11 (Almanac)**: shared-game combinations whose ingredients you already have join your Almanac (`almanac` event); `level` in `players`; `level`, `almanac_size` and `prizes` on `GET /solo`; one hint for each new level.
 - **2026-11 (prize pool)**: option `--pool-file`.

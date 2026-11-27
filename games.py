@@ -12,6 +12,7 @@ list of running games, does not use one of the slots, and cannot be saved. So is
 """
 from __future__ import annotations
 
+import dataclasses
 import random
 import re
 import secrets
@@ -26,8 +27,9 @@ from typing import Any, Callable, Mapping
 import records
 from accounts import key_of
 from achievements import MULTIPLAYER_UNLOCK_AT, unlock_progress
-from challenges import UNLOCK_AT, ChallengeError, open_challenge, overlay, route_to, start_elements
+from challenges import UNLOCK_AT, Attempt, ChallengeError, Opening, open_challenge, overlay, route_to, start_elements
 from challenges import Challenge as ChallengeDefinition
+from custom import MAX_STORED, CustomStore
 from hints import find_element
 from pictures import PictureIndex
 from pool import PoolEntry
@@ -38,7 +40,7 @@ from recipes import RecipeBook, depths
 from routes import reference_sizes, target_pools
 from saves import SaveStore
 from solo import SoloStore
-from state import TIME, Challenge, GameError, GameState
+from state import TIME, Challenge, GameError, GameState, Puzzle
 from visitor import VisitorPolicy
 
 MAX_GAMES = 3
@@ -93,13 +95,16 @@ class GameRegistry:
                  visitors: VisitorPolicy | None = None,
                  profiles: ProfileStore | None = None,
                  max_per_account: int = 0,
-                 pool: Mapping[str, PoolEntry] | None = None) -> None:
+                 pool: Mapping[str, PoolEntry] | None = None,
+                 custom: CustomStore | None = None) -> None:
         self.book = book
         self.pool = dict(pool or {})   # the challenge prizes (pool.py); empty: no prizes
         self.prizes = prizes or PrizeStore(None, self.pool)
         self.prizes.pool = self.pool
         self._colours: dict[tuple[str, str, int], str | None] = {}   # (account, window, Almanac size) -> how hard its prize is
         self._routes: dict[str, list[dict[str, Any]]] = {}           # prize -> a route to it from the starting elements
+        self._openings: dict[tuple[str, int, bool, bool], Opening] = {}   # access checks of built challenges (each is a search)
+        self.custom = custom or CustomStore(None, book)              # challenges players built (custom.py)
         self.max_per_account = max_per_account  # running public games one account may have started (0 = no limit)
         self.saves = saves or SaveStore(None)
         self.solo = solo or SoloStore(None)
@@ -209,7 +214,7 @@ class GameRegistry:
         """Every running game for the administrator: its summary, its kind (game, prize or race) and whether it is private."""
         with self._lock:
             self._expire()
-            return [{**game.summary(), "kind": "prize" if game.challenge is not None else "race" if game.race is not None
+            return [{**game.summary(), "kind": "custom" if game.puzzle is not None else "prize" if game.challenge is not None else "race" if game.race is not None
                      else "solo" if game.solo is not None else "game",
                      "private": game.private} for game in self._games.values()]
 
@@ -257,8 +262,8 @@ class GameRegistry:
             if game is None:
                 raise GameError(404, "that game does not exist (it may have ended)")
             player = game.authorize(token)
-            if save and game.challenge is not None:
-                raise GameError(400, "a prize challenge cannot be saved")
+            if save and (game.challenge is not None or game.puzzle is not None):
+                raise GameError(400, "a challenge cannot be saved this way: your play is kept by itself")
             if game.solo is not None:
                 save = False   # a solo game keeps its progress by itself, after every discovery
             if save and game.creator and key_of(player.name) != key_of(game.creator):
@@ -392,6 +397,136 @@ class GameRegistry:
             entry.update(target=self._element(target), route=self._routes[target])
         return {"windows": windows}
 
+    # ---- custom challenges ----------------------------------------------------------
+
+    @staticmethod
+    def _summary(challenge: ChallengeDefinition, label: Callable[[str], str]) -> str:
+        goal = f"reach {challenge.goal_count} elements" if challenge.goal_count else "make " + ", ".join(label(t) for t in challenge.targets)
+        def counted(number: int, word: str) -> str:
+            return f"{number} {word}{'' if number == 1 else 's'}"
+
+        limits = [counted(challenge.limits.combines, "combination") if challenge.limits.combines else "",
+                  counted(max(1, round(challenge.limits.seconds / 60)), "minute") if challenge.limits.seconds else ""]
+        return " · ".join([goal[0].upper() + goal[1:], *[text for text in limits if text]])
+
+    def _custom_label(self, challenge: ChallengeDefinition) -> Callable[[str], str]:
+        own = {e.id: e.label for e in challenge.custom_elements}
+        return lambda eid: own.get(eid) or self._element(eid)["label"]
+
+    def _require_challenges(self, username: str) -> None:
+        access = self.prize_access(username)
+        if not access["unlocked"]:
+            raise GameError(403, f"challenges open at {access['needed']} elements in your Almanac: you have {access['almanac_size']}")
+
+    def build_data(self, username: str) -> dict[str, Any]:
+        """What the builder offers: only what the account has found, and the challenges it keeps."""
+        access = self.prize_access(username)
+        have = (self.solo.elements(username) | set(self.book.starters)) & set(self.book.elements)
+        elements = sorted((self._element(e) for e in have), key=lambda e: e["label"].casefold()) if access["unlocked"] else []
+        mine = [{"id": c.id, "url": f"/c/{c.id}", "created": made, "summary": self._summary(c, self._custom_label(c))}
+                for c, made in self.custom.mine(username)]
+        return {**access, "elements": elements, "starters": list(self.book.starters), "mine": mine, "max": MAX_STORED}
+
+    def create_custom(self, username: str, fields: Mapping[str, Any]) -> dict[str, Any]:
+        self._require_challenges(username)
+        challenge = self.custom.create(username, fields, self.solo.elements(username))
+        self.profiles.bump(username, {"challenges_made": 1})
+        return {"id": challenge.id, "url": f"/c/{challenge.id}", "summary": self._summary(challenge, self._custom_label(challenge))}
+
+    def shared_custom(self, username: str, code: object) -> dict[str, Any]:
+        if not self.custom.owns(username, code):
+            raise GameError(404, "that is not one of your challenges")
+        self.profiles.bump(username, {"challenges_shared": 1})
+        return {}
+
+    def delete_custom(self, username: str | None, code: object) -> dict[str, Any]:
+        """Remove a challenge (`username` None: an administrator) and end any play of it under way."""
+        self.custom.delete(username, code)
+        with self._lock:
+            running = [g for g in self._games.values() if g.puzzle is not None and g.puzzle.code == code]
+            for game in running:
+                del self._games[game.slug]
+        for game in running:
+            game.close("an administrator" if username is None else username, False)
+        return {}
+
+    def _opening(self, challenge: ChallengeDefinition, almanac: set[str], attempt: Attempt | None, unlocked: bool) -> Opening:
+        """The access check for a built challenge. A definition never changes, so the answer is kept for each Almanac: the
+        route search behind it takes a good part of a second on the whole recipe book."""
+        if attempt is not None and not attempt.failed:
+            return open_challenge(self.book, {}, challenge, almanac, attempt, unlocked)   # under way: nothing to search
+        key = (challenge.id, hash(frozenset(almanac)), attempt is not None, unlocked)
+        opening = self._openings.get(key)
+        if opening is None:
+            if len(self._openings) >= 2000:
+                self._openings.clear()
+            opening = self._openings[key] = open_challenge(self.book, {}, challenge, almanac, attempt, unlocked)
+        return opening
+
+    def custom_info(self, username: str, code: str) -> dict[str, Any]:
+        """Where the account stands with a challenge: what its link's page shows."""
+        challenge = self.custom.get(code)
+        access = self.prize_access(username)
+        attempt = self.custom.attempt(code, username)
+        almanac = self.solo.elements(username) | set(self.book.starters)
+        try:
+            opening = self._opening(challenge, almanac, attempt, access["unlocked"])
+            book = self.custom.book_for(challenge)
+        except ChallengeError:
+            raise GameError(409, "this challenge uses an element the game no longer has") from None
+        won = attempt is not None and self.custom.won(code, username)
+        locked = opening.reason == "locked"
+        targets = [] if locked else [{"id": t, "label": book.elements[t].label, "emoji": book.elements[t].emoji} for t in challenge.targets]
+        return {"id": code, "creator": challenge.creator, "yours": key_of(str(challenge.creator)) == key_of(username),
+                "is_completable": opening.is_completable, "reason": opening.reason, "colour": opening.colour,
+                "almanac_size": opening.almanac_size, "unlock_at": opening.unlock_at, "allow_retry": challenge.allow_retry,
+                "playbook": challenge.enable_solo_playbook, "targets": targets, "goal_count": None if locked else challenge.goal_count,
+                "limits": {"combines": challenge.limits.combines, "seconds": challenge.limits.seconds},
+                "combines": attempt.combines if attempt else 0, "failed": bool(attempt and attempt.failed), "won": won}
+
+    def _custom_run(self, username: str, slug: str, code: str) -> GameState:
+        """A play of a challenge, carrying on from what is saved."""
+        challenge = self.custom.get(code)
+        attempt = self.custom.attempt(code, username)
+        played = self.custom.book_for(challenge)
+        start = start_elements(played, challenge, self.solo.elements(username) | set(self.book.starters))
+        played = dataclasses.replace(played, starters=tuple(sorted(start)))
+
+        def save(found: list[str], combines: int, started: float | None, failed: bool, won: bool) -> None:
+            self.custom.save_play(code, username, found, combines, started, failed, won)
+
+        puzzle = Puzzle(code, str(challenge.creator), challenge.targets, challenge.goal_count, challenge.limits.combines,
+                        challenge.limits.seconds, attempt.combines if attempt else 0,
+                        attempt.started_at.timestamp() if attempt and attempt.started_at else None,
+                        self.custom.won(code, username) if attempt else False, save)
+        return GameState(played, pictures=self.pictures, profile=self._profile, name="Challenge", slug=slug, creator=username,
+                         clock=self._clock, puzzle=puzzle, known=attempt.found if attempt else ())
+
+    def start_custom(self, username: str, code: str) -> GameState:
+        info = self.custom_info(username, code)
+        if info["won"]:
+            raise GameError(409, "you have solved this challenge")
+        if not info["is_completable"]:
+            why = {"locked": f"challenges open at {info['unlock_at']} elements in your Almanac",
+                   "no_retry": "you have had your try at this challenge"}.get(str(info["reason"]), "this challenge is out of reach for now")
+            raise GameError(403, why)
+        if info["failed"]:
+            self.custom.forget_play(code, username)   # a retry starts afresh
+        with self._lock:
+            self._expire()
+            mine = [g for g in self._games.values() if g.puzzle is not None and key_of(g.creator) == key_of(username)]
+            running = next((g for g in mine if g.puzzle.code == code and not info["failed"]), None)
+            if running is not None:
+                return running
+            for game in mine:   # one challenge at a time; its play is saved
+                del self._games[game.slug]
+            slug = next(s for s in (f"custom-{secrets.token_hex(4)}" for _ in range(100)) if s not in self._games)
+            game = self._custom_run(username, slug, code)
+            self._games[slug] = game
+        for old in mine:
+            old.close(username, False)
+        return game
+
     def find_saved(self, username: str) -> list[dict[str, Any]]:
         """Saved games this account played in that are not running right now."""
         with self._lock:
@@ -454,6 +589,17 @@ class GameRegistry:
                         run.live_restore(data)
                     except (GameError, ChallengeError, ValueError) as exc:
                         print(f"warning: could not bring back a prize run: {exc}", file=sys.stderr)
+                        continue
+                    self._games[slug] = run
+                    restored += 1
+                    continue
+                saved_puzzle = data.get("puzzle")
+                if isinstance(saved_puzzle, dict):
+                    try:
+                        run = self._custom_run(creator, slug, str(saved_puzzle.get("code")))
+                        run.live_restore(data)
+                    except (GameError, ChallengeError, ValueError) as exc:
+                        print(f"warning: could not bring back a challenge: {exc}", file=sys.stderr)
                         continue
                     self._games[slug] = run
                     restored += 1

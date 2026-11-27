@@ -15,7 +15,7 @@ from accounts import AccountStore
 from games import GameRegistry
 from recipes import load_recipes, parse_recipes
 from server import AlchemyServer
-from state import Challenge, GameError, GameState, Race
+from state import Challenge, GameError, GameState, Puzzle, Race
 from visitor import VisitorPolicy
 
 ROOT = Path(__file__).resolve().parent
@@ -127,6 +127,12 @@ class EventTests(unittest.TestCase):
         sub = racing.subscribe(player.token)
         a = racing.add_tile(player.token, "earth", 0.2, 0.2)
         racing.combine(player.token, a["id"], element="water")
+        self.drain(sub, seen)
+        puzzle = GameState(book, creator="ann", puzzle=Puzzle("code", "bob", ("mud",), max_seconds=600))
+        player = puzzle.join("ann")
+        sub = puzzle.subscribe(player.token)
+        a = puzzle.add_tile(player.token, "earth", 0.2, 0.2)
+        puzzle.combine(player.token, a["id"], element="water")
         self.drain(sub, seen)
         self.assertEqual(sorted(set(api.EVENTS) - seen), [])
 

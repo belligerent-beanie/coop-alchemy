@@ -80,6 +80,24 @@ class CreateRace(Request):
     goal: str | None = None
 
 
+class BuildChallenge(Request):
+    """A challenge as the builder sends it; custom.py checks that it makes sense and can be solved."""
+    targets: list[str] | None = None
+    goal_count: int | None = None
+    enable_solo_playbook: bool | None = None
+    starting_elements: list[str] | None = None
+    custom_elements: list[dict[str, Any]] | None = None
+    custom_recipes: list[dict[str, Any]] | None = None
+    limits: dict[str, Any] | None = None
+    proof_route: list[list[str]] | None = None
+    allow_retry: bool | None = None
+
+
+class ReportChallenge(Request):
+    reason: str | None = None
+    note: str | None = None
+
+
 class InGame(Request):
     """Every request from inside a game names its player. The token is checked by the game itself, which answers 403."""
     player: Any = None
@@ -210,6 +228,8 @@ REQUESTS: dict[str, type[Request]] = {
     "/account/change-password": ChangePassword, "/account/delete": DeleteAccount,
     "/games": CreateGame, "/games/resume": ById, "/solo/start": Empty,
     "/prize/start": Empty, "/races": CreateRace,
+    "/build/create": BuildChallenge, "/build/delete": ById, "/build/shared": ById,
+    "/c/<id>/play": Empty, "/c/<id>/report": ReportChallenge, "/ops/challenges/delete": ById,
     "/races/<id>/join": Empty, "/races/<id>/leave": Empty, "/races/<id>/start": Empty,
     "/g/<id>/join": Empty, "/g/<id>/ticket": InGame, "/g/<id>/report": ReportPlayer, "/g/<id>/end": EndGame,
     "/g/<id>/combine": Combine, "/g/<id>/cursor": Cursor, "/g/<id>/emote": Emote, "/g/<id>/genie": Genie, "/g/<id>/hint": Hint,
@@ -226,6 +246,7 @@ REQUESTS: dict[str, type[Request]] = {
 }
 
 _PATTERNS = ((re.compile(r"^/g/[a-z0-9-]+(?=/)"), "/g/<id>"), (re.compile(r"^/races/[a-z0-9-]+(?=/)"), "/races/<id>"),
+             (re.compile(r"^/c/[A-Za-z0-9_-]+(?=/)"), "/c/<id>"),
              (re.compile(r"^/ops/accounts/[a-z-]+$"), "/ops/accounts/<action>"))
 
 # what the player is told when a value arrives as the wrong type, by field
@@ -243,11 +264,12 @@ MESSAGES = {
     "x": _MOVE, "y": _MOVE, "cx": _MOVE, "cy": _MOVE, "tile": _MOVE, "a": _MOVE, "b": _MOVE,
     "element": f"that element did not come through properly: {_TRY_AGAIN}",
     "save": "please say whether to save the game",
+    "goal_count": "please give the number of elements as a whole number",
     "captcha": "the \"are you human\" check did not come through: reload the page and try again",
 }
 FALLBACK = f"something in that request did not come through properly: {_TRY_AGAIN}"
 _EXPECTED = {"string_type": "must be text", "float_type": "must be a number", "int_type": "must be a whole number",
-             "bool_type": "must be true or false", "dict_type": "must be an object", "finite_number": "must be a number"}
+             "bool_type": "must be true or false", "dict_type": "must be an object", "list_type": "must be a list", "finite_number": "must be a number"}
 
 
 def request_model(path: str) -> type[Request] | None:
@@ -318,6 +340,19 @@ class ChallengeInfo(Sent):
     done: bool
 
 
+class PuzzleInfo(Sent):
+    code: str                      # the challenge's link is /c/<code>
+    creator: str
+    targets: list[Element]         # empty when the goal is a number of elements
+    goal_count: int | None
+    combines: int                  # tries made so far, misses included
+    max_combines: int | None
+    seconds_left: int | None       # None: no time limit; the clock starts with the first try
+    started: bool
+    won: bool
+    failed: bool                   # out of tries or time
+
+
 class RaceInfo(Sent):
     id: str
     goal: str
@@ -350,6 +385,7 @@ class UsedBy(Sent):
 
 class Snapshot(Sent):
     challenge: ChallengeInfo | None
+    puzzle: PuzzleInfo | None
     race: RaceInfo | None
     you: str
     game: GameInfo
@@ -461,7 +497,7 @@ EVENTS: dict[str, type[Sent]] = {
     "snapshot": Snapshot, "players": Players, "cursor": CursorMoved, "tile_added": TileAdded, "tile_grabbed": TileGrabbed,
     "tile_moved": TileMoved, "tile_dropped": TileDropped, "tile_removed": TileRemoved, "tiles_cleared": TilesCleared,
     "discovered": Discovered, "achievement": Achievement, "challenge_done": ChallengeDone, "race_won": RaceWon,
-    "genie": GenieChanged, "visitor": Visitor, "emote": Emoted, "ended": Ended, "almanac": AlmanacGained,
+    "puzzle": PuzzleInfo, "genie": GenieChanged, "visitor": Visitor, "emote": Emoted, "ended": Ended, "almanac": AlmanacGained,
 }
 
 
@@ -663,7 +699,7 @@ def reference() -> str:
     lines += table("Live events", "Event", EVENTS)
     lines += table("Replies", "Request", REPLIES)
     lines += table("Objects inside them", "Object", shared)
-    lines += ["Replies of the account, prize challenge, race, drafts, icon and operations requests have no model yet.", ""]
+    lines += ["Replies of the account, prize challenge, built challenge, race, drafts, icon and operations requests have no model yet.", ""]
     return "\n".join(lines)
 
 

@@ -134,6 +134,7 @@ from breach import BreachChecker
 from captcha import ORIGIN as TURNSTILE_ORIGIN
 from captcha import Turnstile
 from cast import CAST
+from custom import BUILDER_FIELDS, CustomStore
 from drafts import DraftStore
 from emotes import emote_list
 from erasure import erase_account
@@ -176,6 +177,7 @@ ACTIONS = ("/end", "/combine", "/cursor", "/emote", "/genie", "/hint", "/journal
            "/tile/drop", "/tile/remove", "/tiles/clear")
 GAME_PATH = re.compile(r"^/g/([a-z0-9-]+)(/[a-z/]*)?$")
 RACE_PATH = re.compile(r"^/races/([a-z0-9-]+)(/(?:join|leave|start))?$")
+CHALLENGE_PATH = re.compile(r"^/c/([A-Za-z0-9_-]{1,32})(/info|/play|/report)?$")   # a challenge somebody built, by its link
 
 # Some systems (notably Windows registries) map .js to text/plain; be explicit.
 mimetypes.add_type("text/javascript", ".js")
@@ -323,6 +325,8 @@ class AlchemyServer(ThreadingHTTPServer):
         self.patches = PatchStore(BASE_DIR / "patches", None)   # design patches (patches.py; --patches-state-file keeps their state)
         self.games_throttle = Throttle(10, 3600.0)   # games one account may start per hour
         self.reports_throttle = Throttle(5, 3600.0)  # reports one account may send per hour
+        self.builds_throttle = Throttle(30, 3600.0)  # challenges one account may try to build per hour (each is searched for a way)
+        self.challenge_throttle = Throttle(30, 60.0)  # times a minute one account may open or start built challenges
         self.tickets = TicketStore()                 # one-time passes for event streams
         self.motion_limit = TokenBuckets(MOTION_RATE, MOTION_BURST)   # cursor and tile moves per player (ratelimit.py)
         self.action_limit = TokenBuckets(ACTION_RATE, ACTION_BURST)   # every other game request per player
@@ -749,6 +753,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.server.registry.prize_status(self._user()))
             elif path == "/prize/history":
                 self._json(200, self.server.registry.prize_history(self._user()))
+            elif path == "/build":
+                self._static("build.html")
+            elif path == "/build/data":
+                self._json(200, self.server.registry.build_data(self._user()))
+            elif path.startswith("/c/"):
+                match = CHALLENGE_PATH.match(path)
+                if match and not match.group(2):
+                    self._static("challenge.html")
+                elif match and match.group(2) == "/info":
+                    user = self._user()
+                    self._limit_challenge_opens(user)
+                    self._json(200, self.server.registry.custom_info(user, match.group(1)))
+                else:
+                    raise GameError(404, "not found")
+            elif path == "/ops/challenges":
+                self._admin()
+                self._json(200, {"challenges": self.server.registry.custom.listing()})
             elif path == "/races":
                 self._json(200, self.server.registry.list_races(self._user()))
             elif path.startswith("/races/"):
@@ -843,6 +864,9 @@ class Handler(BaseHTTPRequestHandler):
                 game = self.server.registry.start_prize(self._user())
                 self._json(200, {"id": game.slug, "url": f"/g/{game.slug}"})
                 return
+            if path.startswith(("/build/", "/c/")):
+                self._json(200, self._challenge_action(path, self._read_json()))
+                return
             if path == "/races":
                 body = self._read_json()
                 self._json(200, self.server.registry.create_race(self._user(), body.get("goal")))
@@ -936,6 +960,59 @@ class Handler(BaseHTTPRequestHandler):
         wait = self.server.games_throttle.allow(key_of(user))
         if wait:
             raise GameError(429, f"you have started a lot of games: try again in {int(wait) // 60 + 1} minutes")
+
+    def _limit_challenge_opens(self, user: str) -> None:
+        wait = self.server.challenge_throttle.allow(key_of(user))
+        if wait:
+            raise GameError(429, f"slow down: try again in {int(wait) + 1} seconds")
+
+    def _check_invented(self, elements: object) -> None:
+        """The words a builder chose for invented elements pass the same check as other names."""
+        if not isinstance(elements, list):
+            return   # the challenge's own checks refuse it
+        for element in elements:
+            if isinstance(element, dict):
+                for value in (element.get("label"), element.get("emoji"), str(element.get("id", "")).removeprefix("custom:")):
+                    self.server.names.check(value, "element name")
+
+    def _challenge_action(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Building, sharing, deleting, playing and reporting the challenges players make (custom.py)."""
+        user = self._user()
+        registry = self.server.registry
+        if path == "/build/create":
+            fields = {name: body[name] for name in BUILDER_FIELDS if name in body}
+            self._check_invented(fields.get("custom_elements"))
+            if self.server.builds_throttle.allow(key_of(user)):
+                raise GameError(429, "you have made many challenges in the last hour: try again later")
+            return registry.create_custom(user, fields)
+        if path == "/build/delete":
+            return registry.delete_custom(user, body.get("id"))
+        if path == "/build/shared":
+            return registry.shared_custom(user, body.get("id"))
+        match = CHALLENGE_PATH.match(path)
+        if match and match.group(2) == "/play":
+            self._limit_challenge_opens(user)
+            game = registry.start_custom(user, match.group(1))
+            return {"id": game.slug, "url": f"/g/{game.slug}"}
+        if match and match.group(2) == "/report":
+            self._report_challenge(user, match.group(1), body)
+            return {}
+        raise GameError(404, "not found")
+
+    def _report_challenge(self, user: str, code: str, body: dict[str, Any]) -> None:
+        """Tell the administrators about a challenge: it is a report about its maker, naming the challenge."""
+        maker = str(self.server.registry.custom.get(code).creator)
+        if key_of(maker) == key_of(user):
+            raise GameError(400, "you cannot report yourself")
+        reason = body.get("reason")
+        if reason not in REASONS:
+            raise GameError(400, "say what is wrong: name, behaviour or other")
+        note = clean_note(body.get("note"))
+        if self.server.reports_throttle.allow(key_of(user)):
+            raise GameError(429, "you have sent several reports already: the administrators will look at them")
+        if self.server.reports.add(maker, reason, note, f"challenge {code}", user):
+            self.server.bump("reports")
+            log.info("report: %s about a built challenge (%s)", reason, "with a note" if note else "no note")
 
     def _report_player(self, slug: str, body: dict[str, Any]) -> None:
         """A player tells the administrators about another player in the same game. Nothing records who sent it."""
@@ -1103,6 +1180,13 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(report_id, str):
                 raise GameError(400, "missing report id")
             return {"dismissed": server.reports.dismiss(report_id)}
+        if path == "/ops/challenges/delete":
+            code = body.get("id")
+            if not isinstance(code, str):
+                raise GameError(400, "missing challenge id")
+            server.registry.delete_custom(None, code)
+            log.info("admin %s deleted challenge %s", admin, log_safe(code))
+            return {}
         if path == "/ops/bots/host":
             runner = server.registry.bots
             if runner is None:
@@ -1167,7 +1251,7 @@ class Handler(BaseHTTPRequestHandler):
         registry = server.registry
         summary = erase_account(username, accounts=accounts, saves=registry.saves, drafts=server.drafts,
                                 prizes=registry.prizes, invites=server.invites, reports=server.reports,
-                                solo=registry.solo, profiles=registry.profiles, icons=server.icons)
+                                solo=registry.solo, profiles=registry.profiles, icons=server.icons, custom=registry.custom)
         server.bump("accounts_deleted")
         registry.evict_account(username)
         return {"deleted": summary.as_json()}
@@ -1198,7 +1282,7 @@ class Handler(BaseHTTPRequestHandler):
         registry = self.server.registry
         summary = erase_account(username, accounts=accounts, saves=registry.saves, drafts=self.server.drafts,
                                 prizes=registry.prizes, invites=self.server.invites, reports=self.server.reports,
-                                solo=registry.solo, profiles=registry.profiles, icons=self.server.icons)
+                                solo=registry.solo, profiles=registry.profiles, icons=self.server.icons, custom=registry.custom)
         self.server.bump("accounts_deleted")
         registry.evict_account(username)
         log.info("account deleted: user %s", username)
@@ -1702,6 +1786,8 @@ def main() -> int:
     parser.add_argument("--daily-file", default=str(BASE_DIR / "daily.json"),
                         help="the earlier daily challenge's file: streaks are carried over from it once, and deleted accounts "
                              "are removed from it (default: ./daily.json)")
+    parser.add_argument("--challenges-file", default=str(BASE_DIR / "challenges.json"),
+                        help="the challenges players built and each player's saved play of them (default: ./challenges.json)")
     parser.add_argument("--snapshot-file", default=str(BASE_DIR / "reload_snapshot.json"),
                         help="where running games are parked during a reload (default: ./reload_snapshot.json)")
     parser.add_argument("--pid-file", default=str(BASE_DIR / "alchemy.pid"),
@@ -1762,7 +1848,7 @@ def main() -> int:
                                                    min_seconds=max(0.0, args.mr_alchemy_min) * 60,
                                                    max_seconds=max(0.0, args.mr_alchemy_max) * 60),
                             prizes=PrizeStore(args.prizes_file, pool, legacy_daily=args.daily_file), solo=SoloStore(args.solo_file),
-                            profiles=ProfileStore(args.profile_file),
+                            profiles=ProfileStore(args.profile_file), custom=CustomStore(args.challenges_file, book, pool),
                             max_per_account=max(0, args.max_games_per_account))
     accounts = AccountStore(args.accounts_file, max_accounts=account_limit(args.max_accounts))
     if not args.no_breach_check:
@@ -1961,7 +2047,8 @@ def erase_inactive(server: AlchemyServer, username: str, idle_seconds: float) ->
     registry = server.registry
     erase_account(username, accounts=server.accounts, saves=registry.saves, drafts=server.drafts,
                   prizes=registry.prizes, invites=server.invites, reports=server.reports,
-                  solo=registry.solo, profiles=registry.profiles, icons=server.icons, idle_seconds=idle_seconds)
+                  solo=registry.solo, profiles=registry.profiles, icons=server.icons, custom=registry.custom,
+                  idle_seconds=idle_seconds)
     server.bump("accounts_purged")
     registry.evict_account(username)
 

@@ -22,6 +22,12 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `/solo/start` | (none) |
 | `/prize/start` | (none) |
 | `/races` | `goal` text or null |
+| `/build/create` | `targets` list of text or null, `goal_count` whole number or null, `enable_solo_playbook` true/false or null, `starting_elements` list of text or null, `custom_elements` list of object or null, `custom_recipes` list of object or null, `limits` object or null, `proof_route` list of list of text or null, `allow_retry` true/false or null |
+| `/build/delete` | `id` text or null |
+| `/build/shared` | `id` text or null |
+| `/c/<id>/play` | (none) |
+| `/c/<id>/report` | `reason` text or null, `note` text or null |
+| `/ops/challenges/delete` | `id` text or null |
 | `/races/<id>/join` | (none) |
 | `/races/<id>/leave` | (none) |
 | `/races/<id>/start` | (none) |
@@ -68,7 +74,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 
 | Event | Fields |
 |---|---|
-| `snapshot` | `challenge` ChallengeInfo or null, `race` RaceInfo or null, `you` text, `game` GameInfo, `genie` GenieStatus, `total` whole number, `elements` list of Element, `players` list of Seat, `tiles` list of Tile |
+| `snapshot` | `challenge` ChallengeInfo or null, `puzzle` PuzzleInfo or null, `race` RaceInfo or null, `you` text, `game` GameInfo, `genie` GenieStatus, `total` whole number, `elements` list of Element, `players` list of Seat, `tiles` list of Tile |
 | `players` | `players` list of Seat |
 | `cursor` | `pid` text, `x` number or null, `y` number or null |
 | `tile_added` | `tile` Tile |
@@ -81,6 +87,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `achievement` | `id` text, `icon` text, `title` text, `description` text |
 | `challenge_done` | `target` Element, `streak` whole number |
 | `race_won` | `name` text |
+| `puzzle` | `code` text, `creator` text, `targets` list of Element, `goal_count` whole number or null, `combines` whole number, `max_combines` whole number or null, `seconds_left` whole number or null, `started` true/false, `won` true/false, `failed` true/false |
 | `genie` | `status` GenieStatus, `used_by` UsedBy or null |
 | `visitor` | `name` text, `elements` list of Element, `found` whole number, `total` whole number, `before` whole number |
 | `emote` | `pid` text, `name` text, `emote` text |
@@ -134,4 +141,4 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `Progress` | `found` whole number, `total` whole number, `locked` whole number, `categories` list of CategoryCount |
 | `CategoryCount` | `name` text, `found` whole number, `total` whole number |
 
-Replies of the account, prize challenge, race, drafts, icon and operations requests have no model yet.
+Replies of the account, prize challenge, built challenge, race, drafts, icon and operations requests have no model yet.

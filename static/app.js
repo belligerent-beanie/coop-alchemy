@@ -229,6 +229,8 @@ let race = null;        // {id, goal, goal_count, target} when this game is a ra
 let raceTimer = null;
 let challenge = null;   // {window, target, colour, closes_in, done} when this game is a prize run
 let challengeCloses = 0;   // when its window closes, in this page's clock
+let puzzle = null;      // {code, creator, targets, goal_count, ...} when this game is a built challenge
+let puzzleEnds = null;  // when its time runs out, in this page's clock
 
 function updateCounter() {
   $("count").textContent = `Found ${elements.size} / ${total}`;
@@ -297,6 +299,54 @@ function paintChallengeTime() {
 }
 
 setInterval(paintChallengeTime, 30000);
+
+/** A challenge another player built: private, every try counts, and the play is kept by itself. */
+function setPuzzle(p) {
+  puzzle = p;
+  $("puzzle").hidden = !p;
+  if (!p) return;
+  puzzleEnds = p.started && p.seconds_left !== null ? Date.now() + p.seconds_left * 1000 : null;
+  $("puzzle-from").textContent = p.creator.toLowerCase() === Auth.user().toLowerCase() ? "Your challenge" : `From ${p.creator}`;
+  paintPuzzle();
+  $("invite").hidden = true;   // a private run: others play it through the challenge's own link
+  $("hints").hidden = true;    // no hints in a challenge (the server refuses them too)
+  $("end").textContent = "Leave";
+  $("end-title").textContent = "Leave this challenge?";
+  $("end-text").textContent = "Your play is kept: come back through the challenge's link. A time limit keeps running.";
+  $("end-save").hidden = true;
+  $("end-nosave").textContent = "Leave";
+  $("end-cancel").textContent = "Keep trying";
+}
+
+function paintPuzzle() {
+  if (!puzzle) return;
+  const named = (t) => `${`${t.emoji} ${t.label}`.trim()}${elements.has(t.id) ? " ✓" : ""}`;
+  $("puzzle-goal").textContent = puzzle.goal_count
+    ? `Reach ${puzzle.goal_count} elements (${elements.size} so far)` : `Make ${puzzle.targets.map(named).join(", ")}`;
+  const parts = [puzzle.max_combines ? `${puzzle.combines} / ${counted(puzzle.max_combines, "combination")}` : counted(puzzle.combines, "combination")];
+  const left = puzzleEnds === null ? null : Math.max(0, Math.ceil((puzzleEnds - Date.now()) / 1000));
+  if (left !== null) parts.push(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`);
+  else if (puzzle.seconds_left !== null) parts.push(`${timeLeft(puzzle.seconds_left)} from your first combination`);
+  $("puzzle-count").textContent = puzzle.won ? "solved ✓" : puzzle.failed || left === 0 ? "over" : parts.join(" · ");
+  if (left === 0 && !puzzle.won) showPuzzleEnd("Time's up");
+}
+
+function showPuzzleEnd(title) {
+  if ($("puzzle-done").open) return;
+  $("puzzle-done-title").textContent = title;
+  $("puzzle-done-text").textContent = puzzle.won ? "You solved this challenge." : "The challenge page says whether you can try again.";
+  $("puzzle-done-link").href = `/c/${puzzle.code}`;
+  $("puzzle-done").showModal();
+}
+
+/** After joining or after a try: show where the challenge stands. */
+function updatePuzzle(p) {
+  setPuzzle(p);
+  if (p && p.won) showPuzzleEnd("🎉 Solved!");
+  else if (p && p.failed) showPuzzleEnd(puzzleEnds !== null && puzzleEnds <= Date.now() ? "Time's up" : "Out of tries");
+}
+
+setInterval(() => { if (puzzle && puzzleEnds !== null && !puzzle.won && !puzzle.failed) paintPuzzle(); }, 1000);
 
 /** A solo game: private, saved after every discovery, so there is nothing to invite or to save. */
 let solo = false;
@@ -1555,7 +1605,7 @@ const handlers = {
     hintsLeft = typeof s.game.hints_left === "number" ? s.game.hints_left : null;
     paintHintsLeft();
     maybeShowHintTutorial();
-    $("emote-open").hidden = !!(s.challenge || s.race || s.game.solo);   // emotes are for shared games
+    $("emote-open").hidden = !!(s.challenge || s.puzzle || s.race || s.game.solo);   // emotes are for shared games
     if (!$("emote-open").hidden && !emoteList.length) void loadEmotes();
     clearAllTiles();
     elements.clear();
@@ -1569,6 +1619,7 @@ const handlers = {
     s.tiles.forEach((t) => addTile(t));
     updateCounter();
     if (challenge && challenge.done) showChallengeDone(0);
+    updatePuzzle(s.puzzle);   // after the elements are in, so its goal can mark what is found
     if (typeof refreshJournal === "function") refreshJournal();
   },
 
@@ -1657,6 +1708,10 @@ const handlers = {
 
   race_won() {
     void pollRace();
+  },
+
+  puzzle(d) {
+    updatePuzzle(d);
   },
 
   challenge_done(d) {
@@ -1856,7 +1911,7 @@ $("cat").addEventListener("click", () => {
     me.name = name;
     showApp();
     void connect();
-  } else if (["race-", "solo-", "prize-"].some((prefix) => GAME_ID.startsWith(prefix))) {
+  } else if (["race-", "solo-", "prize-", "custom-"].some((prefix) => GAME_ID.startsWith(prefix))) {
     // A racer's, solo player's or challenger's world is theirs alone and already open: no "Join" step.
     void loaded.then(() => $("join-form").requestSubmit());
   }

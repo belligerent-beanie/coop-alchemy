@@ -24,7 +24,7 @@ class BadgeTests(unittest.TestCase):
         ids = [a.id for a in ACHIEVEMENTS] + [b.id for b in BADGES]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual({b.scope for b in BADGES}, {"multiplayer", "challenges"})
-        self.assertEqual((sum(b.scope == "multiplayer" for b in BADGES), sum(b.scope == "challenges" for b in BADGES)), (11, 8))
+        self.assertEqual((sum(b.scope == "multiplayer" for b in BADGES), sum(b.scope == "challenges" for b in BADGES)), (11, 10))
 
     def test_nothing_is_earned_with_no_counters_and_everything_with_enough(self) -> None:
         self.assertEqual(earned_badges({}), set())

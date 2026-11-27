@@ -341,14 +341,20 @@ def run(out: Path, chrome_path: str) -> int:
     tmp = tempfile.TemporaryDirectory()
     port = free_port()
     # "phonea" has already finished Solo mode, so the Create Recipes checks below see the real page
-    (Path(tmp.name) / "solo.json").write_text(json.dumps({"version": 1, "users": {"phonea": {"complete": True, "found": 1, "total": 1}}}), encoding="utf-8")
+    book = load_recipes(ROOT / "recipes.json")
+    starters = [getattr(s, "id", s) for s in book.starters]
+    # "phoned" has an Almanac big enough to open the challenge builder (a separate account: the Solo checks need a fresh one)
+    almanac = {name: "phoned" for name in [*starters, *[e for e in sorted(book.elements) if e not in starters][:120]]}
+    (Path(tmp.name) / "solo.json").write_text(json.dumps({"version": 1, "users": {
+        "phonea": {"complete": True, "found": 1, "total": 1},
+        "phoned": {"complete": False, "found": 120, "total": 124, "game": {"discovered": almanac}}}}), encoding="utf-8")
     server = subprocess.Popen(server_command(ROOT, port, Path(tmp.name), None), cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     browser: Chrome | None = None
     try:
         wait_up(port)
         api = Api(port)
         sessions = {}
-        for name in ("phonea", "phoneb"):
+        for name in ("phonea", "phoneb", "phoned"):
             status, data = api.call("POST", "/register", {"username": name, "password": "touch-check-pass-1"})
             assert status == 200, data
             sessions[name] = data["session"]
@@ -362,8 +368,6 @@ def run(out: Path, chrome_path: str) -> int:
         stream_b.request("GET", f"/g/{slug}/events?ticket={ticket['ticket']}")
         response_b = stream_b.getresponse()
         threading.Thread(target=lambda: [None for _ in response_b], daemon=True).start()
-        book = load_recipes(ROOT / "recipes.json")
-        starters = [getattr(s, "id", s) for s in book.starters]
         known = discover_elements(api, slug, token_b, starters, 36)
         print(f"scene: game {slug!r}, {len(known)} elements discovered so the list needs scrolling")
 
@@ -669,7 +673,7 @@ def run(out: Path, chrome_path: str) -> int:
         print("\nother pages on a phone (390 x 844)")
         browser.emulate(390, 844, phone=True)
         pages = (("home", "/"), ("create", "/create"), ("privacy", "/privacy"), ("terms", "/terms"), ("login", "/login"),
-                 ("admin", "/admin"), ("ops", "/ops"))
+                 ("admin", "/admin"), ("ops", "/ops"), ("build", "/build"))
         for name, path in pages:
             browser.navigate(base + path)
             time.sleep(0.8)
@@ -744,7 +748,7 @@ def run(out: Path, chrome_path: str) -> int:
         browser.tap(x, y)
         time.sleep(0.4)
         report.check(browser.evaluate("document.querySelectorAll('#achievements-multiplayer .achievement').length") == 11
-                     and browser.evaluate("document.querySelectorAll('#achievements-challenges .achievement').length") == 8,
+                     and browser.evaluate("document.querySelectorAll('#achievements-challenges .achievement').length") == 10,
                      "the Multiplayer and Challenges tabs list their achievements")
         report.check(browser.evaluate("document.querySelectorAll('#achievements-multiplayer .achievement:not(.locked)').length") >= 1,
                      "...and playing with another person has already earned Good company")
@@ -764,7 +768,7 @@ def run(out: Path, chrome_path: str) -> int:
         browser.tap(x, y)
         for _ in range(40):
             time.sleep(0.25)
-            if "/g/solo-" in browser.evaluate("location.pathname"):
+            if browser.evaluate("location.pathname.startsWith('/g/solo-') && !!document.getElementById('join')"):
                 break
         report.check("/g/solo-" in browser.evaluate("location.pathname"), "Play solo opens a private solo game")
         join_by_touch()
@@ -853,6 +857,44 @@ def run(out: Path, chrome_path: str) -> int:
         report.check(browser.evaluate("document.documentElement.scrollWidth - innerWidth") <= 1, "...on a page that fits the screen")
         browser.screenshot(out / "phone-hosted-room.png")
         api.call("POST", "/ops/bots/remove", {"id": hosted["id"]}, sessions["phonea"])
+
+        print(chr(10) + "building and opening a challenge on a phone")
+        browser.emulate(390, 844, phone=True)
+        # drop the earlier login's cookie first, or the page would carry on as that account
+        browser.evaluate("void fetch('/logout', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})")
+        time.sleep(0.8)
+        browser.evaluate(f"localStorage.setItem('alchemy-session', {json.dumps(sessions['phoned'])}); "
+                         "localStorage.setItem('alchemy-user', 'phoned');")
+        browser.navigate(base + "/build")
+        time.sleep(0.8)
+        wide = browser.evaluate("""(() => { for (const id of ['add-invention', 'add-start', 'add-target']) document.getElementById(id).click();
+          document.getElementById('proof-box').hidden = false; document.getElementById('add-proof').click();
+          return [!document.getElementById('builder').hidden, document.documentElement.scrollWidth - innerWidth]; })()""")
+        report.check(wide[0] and wide[1] <= 1, "the open builder, with every kind of row, fits the screen", str(wide))
+        browser.screenshot(out / "phone-builder.png")
+        # a goal with the longest name there is, to make the challenge's page as wide as it gets
+        longest = sorted((e for e in almanac if e not in starters), key=len)[-1]
+        status, built = api.call("POST", "/build/create", {"targets": [longest], "enable_solo_playbook": False,
+                                                           "starting_elements": [e for e in almanac if e != longest]}, sessions["phoned"])
+        report.check(status == 200, "a challenge can be made", str(built))
+        if status == 200:
+            browser.navigate(base + built["url"])
+            time.sleep(1.0)
+            shown = browser.evaluate("[!document.getElementById('challenge-card').hidden, document.documentElement.scrollWidth - innerWidth]")
+            report.check(shown[0] and shown[1] <= 1, "its page shows and fits the screen", str(shown))
+            browser.screenshot(out / "phone-challenge.png")
+            browser.evaluate("document.getElementById('challenge-play').click()")
+            for _ in range(40):
+                time.sleep(0.25)
+                if browser.evaluate("location.pathname.startsWith('/g/custom-') && !!document.getElementById('join')"):
+                    break
+            where = browser.evaluate("location.pathname + ' | ' + document.title + ' | ' + (document.getElementById('challenge-error') || {}).textContent")
+            report.check("/g/custom-" in where, "Play opens a private run", where)
+            join_by_touch()
+            time.sleep(0.5)
+            bar = browser.evaluate("[!document.getElementById('puzzle').hidden, document.documentElement.scrollWidth - innerWidth]")
+            report.check(bar[0] and bar[1] <= 1, "playing it shows its goal on a page that fits the screen", str(bar))
+            browser.screenshot(out / "phone-challenge-play.png")
     finally:
         try:
             stream_b.close()

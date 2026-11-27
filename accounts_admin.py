@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 from accounts import AccountStore
+from custom import CustomStore
 from drafts import DraftStore
 from erasure import erase_account
 from iconstore import IconStore
@@ -98,6 +99,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--invites-file", default=str(home / "invites.json"))
     parser.add_argument("--prizes-file", default=str(home / "prizes.json"))
     parser.add_argument("--daily-file", default=str(home / "daily.json"))
+    parser.add_argument("--challenges-file", default=str(home / "challenges.json"))
     parser.add_argument("--solo-file", default=str(home / "solo.json"))
     parser.add_argument("--profile-file", default=str(home / "profiles.json"))
     parser.add_argument("--icons-file", default=str(home / "icons.json"))
@@ -177,7 +179,7 @@ def main(argv: list[str]) -> int:
                     others = [p for p in game["players"] if p.casefold() != args.username.casefold()]
                     print(f"  - {game['name']!r}" + (f" (also played by {', '.join(others)}: it stays for them, "
                                                      "with this name removed)" if others else " (nobody else: it will be deleted)"))
-            if input(f"Delete the account {args.username!r} and its drafts, prizes and saved games? "
+            if input(f"Delete the account {args.username!r} and its drafts, prizes, challenges and saved games? "
                      "Type yes to confirm: ").strip().lower() != "yes":
                 print("Nothing was deleted.")
                 return 1
@@ -185,10 +187,11 @@ def main(argv: list[str]) -> int:
                                     prizes=PrizeStore(args.prizes_file, legacy_daily=args.daily_file),
                                     invites=InviteStore(args.invites_file), reports=ReportStore(args.reports_file),
                                     solo=SoloStore(args.solo_file), profiles=ProfileStore(args.profile_file),
-                                    icons=IconStore(args.icons_file, args.icon_files_dir))
+                                    icons=IconStore(args.icons_file, args.icon_files_dir),
+                                    custom=CustomStore(args.challenges_file))
             print(f"Deleted {args.username!r}: {summary.saves_deleted} saved game(s) deleted, "
                   f"{summary.saves_kept_anonymised} kept for the others, {summary.drafts} draft recipe(s), "
-                  f"{summary.prize_entries} prize and challenge entries.")
+                  f"{summary.prize_entries} prize entries, {summary.challenges} challenge entries.")
     except GameError as exc:
         print(exc.message, file=sys.stderr)
         return 1

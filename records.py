@@ -118,6 +118,15 @@ class PrizePlayer(Stored):
     won: dict[str, float] = Field(default_factory=dict)    # window -> unix time its prize was won
 
 
+# ---- challenges.json ------------------------------------------------------------------------------------------------------
+
+class CustomChallenge(Stored):
+    definition: dict[str, Any]                             # a challenges.Challenge, checked by that model
+    creator: Name
+    created: float = 0
+    plays: dict[str, dict[str, Any]] = Field(default_factory=dict)   # account -> its saved play
+
+
 # ---- drafts.json ----------------------------------------------------------------------------------------------------------
 
 class DraftRecipe(Stored):

@@ -120,11 +120,15 @@ BADGES: tuple[Badge, ...] = (
     Badge("ch_race", "🏁", "Off the blocks", "Finish a race.", "challenges", lambda c: _n(c, "race_done") >= 1),
     Badge("ch_win", "🏆", "First past the post", "Win a race.", "challenges", lambda c: _n(c, "race_wins") >= 1),
     Badge("ch_wins_5", "🥇", "Serial winner", "Win five races.", "challenges", lambda c: _n(c, "race_wins") >= 5),
+    # building challenges: these count towards no unlock
+    Badge("bd_shared", "📣", "Pass it on", "Share a challenge you built.", "challenges", lambda c: _n(c, "challenges_shared") >= 1),
+    Badge("bd_made_5", "🧩", "Puzzle maker", "Build five challenges.", "challenges", lambda c: _n(c, "challenges_made") >= 5),
 )
 
 BADGES_BY_ID = {b.id: b for b in BADGES}
 COUNTERS = frozenset({"games", "finds", "epic_finds", "full_room", "struck", "emotes", "daily_done", "daily_hard", "daily_streak",
-                      "race_done", "race_wins"})
+                      "race_done", "race_wins", "challenges_made", "challenges_shared"})
+NEVER_UNLOCKING = frozenset({"bd_shared", "bd_made_5"})   # easy to earn on demand, so they open nothing
 
 
 def earned_badges(counters: dict[str, int]) -> set[str]:
@@ -153,7 +157,7 @@ def unlock_progress(size: int, solo_earned: dict[str, int], badges_earned: dict[
                     admin: bool = False, needed: int = MULTIPLAYER_UNLOCK_AT) -> dict[str, Any]:
     """{"unlocked", "earned", "needed", "reason"}: whether shared games are open to an account; "earned" is its Almanac size."""
     achievements = sum(1 for a in solo_earned if a in BY_ID) + sum(
-        1 for b in badges_earned if b in BADGES_BY_ID and BADGES_BY_ID[b].scope == "challenges")
+        1 for b in badges_earned if b in BADGES_BY_ID and BADGES_BY_ID[b].scope == "challenges" and b not in NEVER_UNLOCKING)
     if admin:
         reason = "admin"
     elif counters.get("games", 0) >= 1:

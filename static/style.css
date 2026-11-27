@@ -836,6 +836,11 @@ button.collection-tile:hover { border-color: var(--accent); }
 .hist-route { margin-left: 1rem; }
 
 /* ---- races ---- */
+#builder fieldset { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+#builder label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+#builder input[type="number"] { width: 7em; }
+.pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.pick-row select { min-width: 0; max-width: 100%; }
 .race-bar { background: #2d6a4f; }
 .race-bar .link { color: inherit; margin-left: 10px; text-decoration: underline; }
 .race-count { font-size: 4rem; font-weight: 700; text-align: center; margin: 12px 0; }

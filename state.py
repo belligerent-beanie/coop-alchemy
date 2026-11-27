@@ -124,6 +124,27 @@ class Challenge:
 
 
 @dataclass(frozen=True)
+class Puzzle:
+    """Marks a game as one player's play of a custom challenge (see custom.py).
+
+    The book's starters are the elements the player starts with. Like a prize run it is a plain private puzzle; nothing in it
+    reaches an Almanac. Every combination tried counts, misses too. It is won when every target has been made (or `goal_count`
+    elements are known), and fails when the combinations or the time run out; `save(found, combines, started, failed, won)`
+    keeps the play after every try.
+    """
+    code: str
+    creator: str
+    targets: tuple[str, ...]
+    goal_count: int | None = None
+    max_combines: int | None = None
+    max_seconds: int | None = None
+    combines: int = 0                      # tries already made, when carrying on
+    started: float | None = None           # unix time of the first try
+    won: bool = False
+    save: Callable[[list[str], int, float | None, bool, bool], None] | None = None
+
+
+@dataclass(frozen=True)
 class Race:
     """Marks a game as one racer's private world in a race (see race.py).
 
@@ -185,7 +206,7 @@ class GameState:
                  pictures: PictureIndex | None = None,
                  visitors: VisitorPolicy | None = None,
                  profile: Callable[[str, dict[str, int], dict[str, int]], list[str]] | None = None,
-                 almanac: AlmanacLink | None = None, known: Iterable[str] = ()) -> None:
+                 almanac: AlmanacLink | None = None, known: Iterable[str] = (), puzzle: Puzzle | None = None) -> None:
         self.book = book
         # profiles.py: called as profile(username, add, best) to count something for an account; returns the account-wide achievements it earned
         self.profile = profile
@@ -214,7 +235,7 @@ class GameState:
         self._discovered.update({e: None for e in known if e in book.elements and (challenge is None or e != challenge.target)})
         self._time = find_element(book, TIME)  # id of the element that unlocks at TIME_UNLOCK_AT, if any
         self._djinn = find_element(book, DJINN)  # id of the element that unlocks the genie, if any
-        if challenge is not None or race is not None:  # a challenge or a race is a plain puzzle: no free elements, no wishes
+        if challenge is not None or race is not None or puzzle is not None:  # a plain puzzle: no free elements, no wishes
             self._time = self._djinn = None
         # fewest steps to make each reachable element; Time is handed out free, so what needs Time counts as reachable
         self._depth = depths(book, [self._time] if self._time else [])
@@ -242,7 +263,13 @@ class GameState:
         self._players: dict[str, Player] = {}         # token -> player
         self._colors: dict[str, str] = {}             # pid -> colour
         # shared games only: where a person's finds are credited, and the level shown beside their name (pid -> level)
-        self.almanac = None if challenge is not None or race is not None or solo is not None else almanac
+        self.puzzle = puzzle
+        self._combines = puzzle.combines if puzzle else 0
+        self._started = puzzle.started if puzzle else None
+        self._puzzle_won = puzzle.won if puzzle else False
+        self._starting = set(book.starters)
+        plain = challenge is not None or race is not None or solo is not None or puzzle is not None
+        self.almanac = None if plain else almanac
         self._levels: dict[str, int] = {}
         self._subs: list[Subscriber] = []
         self._tiles: dict[str, Tile] = {}             # shared workspace
@@ -313,12 +340,59 @@ class GameState:
 
     @property
     def private(self) -> bool:
-        """A private game belongs to one account: a prize run, a racer's world or a solo game."""
-        return self.challenge is not None or self.race is not None or self.solo is not None
+        """A private game belongs to one account: a prize run, a custom challenge, a racer's world or a solo game."""
+        return self.challenge is not None or self.race is not None or self.solo is not None or self.puzzle is not None
+
+    def _puzzle_json(self) -> dict[str, Any] | None:
+        puzzle = self.puzzle
+        if puzzle is None:
+            return None
+        left = None
+        if puzzle.max_seconds is not None:
+            used = 0.0 if self._started is None else time.time() - self._started
+            left = max(0, round(puzzle.max_seconds - used))
+        return {"code": puzzle.code, "creator": puzzle.creator, "targets": [self._element_json(t) for t in puzzle.targets],
+                "goal_count": puzzle.goal_count, "combines": self._combines, "max_combines": puzzle.max_combines,
+                "seconds_left": left, "started": self._started is not None, "won": self._puzzle_won, "failed": self._puzzle_failed()}
+
+    def _puzzle_failed(self) -> bool:
+        puzzle = self.puzzle
+        if puzzle is None or self._puzzle_won:
+            return False
+        if puzzle.max_combines is not None and self._combines >= puzzle.max_combines:
+            return True
+        return puzzle.max_seconds is not None and self._started is not None and time.time() - self._started >= puzzle.max_seconds
+
+    def _save_puzzle(self) -> None:
+        if self.puzzle is None or self.puzzle.save is None:
+            return
+        try:
+            self.puzzle.save([e for e in self._discovered if e not in self._starting], self._combines, self._started,
+                             self._puzzle_failed(), self._puzzle_won)
+        except Exception as exc:  # play that cannot be stored must not break the game
+            print(f"warning: could not save the challenge: {exc}", file=sys.stderr)
+
+    def _tried(self, player: Player) -> None:
+        """After every combination in a custom challenge: see whether it is won or lost, keep it, and tell the player."""
+        puzzle = self.puzzle
+        if puzzle is None:
+            return
+        if not self._puzzle_won and not self._puzzle_failed_by_time():
+            reached = puzzle.goal_count is not None and len(self._discovered) >= puzzle.goal_count
+            made = bool(puzzle.targets) and all(t in self._discovered for t in puzzle.targets)
+            self._puzzle_won = reached or made
+        self._save_puzzle()
+        self._publish("puzzle", self._puzzle_json())
+
+    def _puzzle_failed_by_time(self) -> bool:
+        puzzle = self.puzzle
+        return bool(puzzle and puzzle.max_seconds is not None and self._started is not None
+                    and time.time() - self._started >= puzzle.max_seconds)
 
     def _snapshot(self, player: Player) -> dict[str, Any]:
         return {
             "challenge": self._challenge_json(),
+            "puzzle": self._puzzle_json(),
             "race": self._race_json(),
             "you": player.pid,
             "game": {"id": self.slug, "name": self.name, "creator": self.creator, "solo": self.solo is not None,
@@ -979,6 +1053,8 @@ class GameState:
             data["visitor"] = {"visited": self._visited, "together": self._together, "after": self._visit_after}
             if self.challenge is not None:
                 data["challenge"] = {"window": self.challenge.window, "target": self.challenge.target, "result": self._result}
+            if self.puzzle is not None:
+                data["puzzle"] = {"code": self.puzzle.code}
             data["live"] = {
                 "tile_seq": self._tile_seq,
                 "tiles": [{"id": t.id, "element": t.element, "x": t.x, "y": t.y} for t in self._tiles.values()],
@@ -1291,7 +1367,7 @@ class GameState:
         with self._lock:
             self._require_player(token)
             if self.private and self.solo is None:   # a solo game is private but is allowed its hints
-                raise GameError(403, "hints are switched off in prize challenges and races")
+                raise GameError(403, "hints are switched off in challenges and races")
             if self.solo is not None and self._hints_left() <= 0:
                 raise GameError(429, "you are out of hints: each new Almanac level gives you one more")
             answer = self._hint(kind, target)
@@ -1358,6 +1434,13 @@ class GameState:
                 raise GameError(409, "this prize has closed: the next one is on the home page")
             if (tile is None) == (element is None):
                 raise GameError(400, "give exactly one of 'a' (a tile) or 'element'")
+            if self.puzzle is not None:
+                if self._puzzle_won:
+                    raise GameError(409, "you have solved this challenge")
+                if self._puzzle_failed():
+                    self._save_puzzle()
+                    self._publish("puzzle", self._puzzle_json())
+                    raise GameError(409, "you have run out: the challenge page says whether you can try again")
             b = self._get_tile(target_tile)
             if b.held_by is not None:
                 raise GameError(409, "someone is moving that tile")
@@ -1376,6 +1459,10 @@ class GameState:
             results = self.book.combine(element_a, b.element)
             stat = self._stats.setdefault(player.name.casefold(), {})
             stat["tries"] = stat.get("tries", 0) + 1
+            if self.puzzle is not None:
+                self._combines += 1
+                if self._started is None:
+                    self._started = time.time()
             if not results:
                 stat["misses"] = stat.get("misses", 0) + 1
                 if a is not None:
@@ -1384,6 +1471,7 @@ class GameState:
                     a.held_by = None
                     self._publish("tile_dropped", {"id": a.id, "x": a.x, "y": a.y, "pid": player.pid},
                                   exclude_pid=player.pid)
+                self._tried(player)
                 return {"a": element_a, "b": b.element, "results": [], "new": [], "tiles": [], "removed": []}
 
             genie_before = self._genie_status()
@@ -1406,6 +1494,7 @@ class GameState:
                 result_tile = self._new_tile(r, min(1.0, b.x + offset), min(1.0, b.y + offset))
                 created.append(result_tile.to_json())
                 self._publish("tile_added", {"tile": result_tile.to_json()}, exclude_pid=player.pid)
+            self._tried(player)
             return {
                 "a": element_a,
                 "b": b.element,

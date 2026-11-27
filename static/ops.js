@@ -154,6 +154,23 @@ function renderReports(data) {
   $("no-reports").hidden = data.reports.length !== 0;
 }
 
+// ---- built challenges ---------------------------------------------------------------------------
+
+function renderChallenges(data) {
+  const body = $("challenges-table").querySelector("tbody");
+  body.replaceChildren();
+  for (const challenge of data.challenges) {
+    const row = el("tr");
+    const actions = el("td", "", "actions");
+    actions.append(riskyButton("Delete", () => Auth.fetch("/ops/challenges/delete", { id: challenge.id }), "danger"));
+    row.append(el("td", challenge.id), el("td", challenge.creator), el("td", challenge.names.join(", ")),
+      el("td", String(challenge.players)), el("td", new Date(challenge.created * 1000).toLocaleString()), actions);
+    body.append(row);
+  }
+  $("challenges-table").hidden = data.challenges.length === 0;
+  $("no-challenges").hidden = data.challenges.length !== 0;
+}
+
 // ---- games --------------------------------------------------------------------------------------
 
 function renderGames(data) {
@@ -301,12 +318,13 @@ function renderPatches(data) {
 async function refresh() {
   if (confirming > 0) return; // a confirmation is pending: the next refresh will catch up
   try {
-    const [status, games, list, invites, reports, patches] = await Promise.all([
+    const [status, games, list, invites, reports, patches, built] = await Promise.all([
       Auth.fetch("/ops/status"), Auth.fetch("/ops/games"), Auth.fetch("/ops/accounts"), Auth.fetch("/ops/invites"),
-      Auth.fetch("/ops/reports"), Auth.fetch("/patches/list"),
+      Auth.fetch("/ops/reports"), Auth.fetch("/patches/list"), Auth.fetch("/ops/challenges"),
     ]);
     renderStatus(status);
     renderReports(reports);
+    renderChallenges(built);
     renderGames(games);
     accounts = list.accounts;
     renderAccounts();

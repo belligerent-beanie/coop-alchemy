@@ -38,6 +38,11 @@ function timeLeft(seconds) {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+/** "1 combination", "3 combinations". */
+function counted(number, word) {
+  return `${number} ${word}${number === 1 ? "" : "s"}`;
+}
+
 /** Copies text; browsers only allow the clipboard API on secure pages, so fall back to the old way. */
 async function copyText(text) {
   try {

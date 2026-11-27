@@ -12,7 +12,7 @@ Two route searches are run and the shorter route is taken, together with the cre
 them promises the shortest route, so a very tight limit can be refused although a better player could meet it. A route found
 assumes no wrong try, and a time limit cannot be checked.
 
-Prize challenges are played through games.py; custom challenges have no builder yet.
+Prize challenges are played through games.py; custom challenges are built and kept by custom.py and played through games.py.
 """
 from __future__ import annotations
 
@@ -52,6 +52,12 @@ class CustomElement(_Shape):
     id: CustomId
     label: Annotated[str, Field(min_length=1, max_length=MAX_ID_LEN)]
     emoji: Annotated[str, Field(max_length=8)] = ""
+
+    @model_validator(mode="after")
+    def plain_text(self) -> CustomElement:
+        if self.label != self.label.strip() or not self.label.isprintable():
+            raise ValueError("an invented element's name is ordinary text, without spaces around it")
+        return self
 
 
 class CustomRecipe(_Shape):
@@ -110,6 +116,12 @@ class Challenge(_Shape):
         if self.kind == "custom":
             if not self.creator:
                 raise ValueError("a custom challenge needs a creator")
+            if self.goal_count is not None and self.goal_count <= len(self.starting_elements):
+                raise ValueError("ask for more elements than the players start with")
+            made = {r.result for r in self.custom_recipes}
+            for custom in self.custom_elements:
+                if custom.id in self.targets and custom.id not in made:
+                    raise ValueError(f"{custom.label} needs a combination that makes it")
         else:
             self._check_prize()
         return self

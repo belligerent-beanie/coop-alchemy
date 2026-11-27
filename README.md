@@ -122,6 +122,17 @@ vanishes. Click *Skip* to get the elements at once. For anyone who has asked the
   way to see the cutscene. `--mr-alchemy off` switches him off; `--mr-alchemy-chance` makes some games miss out.
 - His look (a 🎩 glyph) is a placeholder: the cutscene's pieces are in `static/app.js` (`MR_ALCHEMY`, `playVisitor`) and `static/style.css`.
 
+### Build your own
+
+From 100 Almanac elements a player can make a challenge (the **Build your own** card on the Challenges tab) and send its link to
+friends. The maker chooses the goal (up to three elements, or a number of elements to reach), what players start with (chosen
+elements, or each player's own Almanac without the targets), limits on combinations and time, whether a retry is allowed, and may
+invent elements with their own combinations. Only what the maker has found can be used. A challenge is accepted only if the game
+finds a way to solve it within the limit, or the maker gives one as proof; the same check runs for everyone who opens the link,
+who is told whether it is within their reach and how hard it is for them. Every try counts, play is kept, and nothing played in a
+built challenge reaches anyone's Almanac. An account keeps 10 at most; the maker or an administrator can delete one, and a link
+can be reported.
+
 ### Your profile
 
 The home page opens with a small card of your own numbers: elements found with others, games with others, how far you are in Solo, prizes won
@@ -131,10 +142,10 @@ any ranking: the game is meant to be played together, not against each other.
 
 ### Achievements
 
-There are three lists, one on each tab of the home page: **Solo** (12, from a solo game's progress), **Multiplayer** (11) and **Challenges** (8). Earning one
+There are three lists, one on each tab of the home page: **Solo** (12, from a solo game's progress), **Multiplayer** (11) and **Challenges** (10). Earning one
 shows a banner and a chime in the game, to that player only. The Multiplayer and Challenges ones come from a few counters kept per account
 (`profiles.py`, `achievements.py`): elements you discovered in shared games (and epic ones), shared games played with others, being in a full game,
-being there when Mr Alchemy visits, emotes sent, prizes won (very hard ones, and runs of days in a row) and races finished and won. Elements
+being there when Mr Alchemy visits, emotes sent, prizes won (very hard ones, and runs of days in a row), races finished and won, and challenges built and shared (these two open nothing). Elements
 found by companions or Mr Alchemy are not yours, and neither counter nor achievement is awarded in Solo mode (that has its own list).
 
 To add one, put a line in `BADGES` (or `ACHIEVEMENTS` for solo) in `achievements.py` with a test on the counters; an account that already meets it earns
@@ -321,6 +332,7 @@ python3 server.py [--host 0.0.0.0] [--port 8000]
                   [--tls-cert cert.pem --tls-key key.pem]
                   [--idle-minutes 10]
                   [--drafts-file drafts.json] [--prizes-file prizes.json] [--solo-file solo.json]
+                  [--challenges-file challenges.json]
                   [--snapshot-file reload_snapshot.json] [--pid-file alchemy.pid]
 ```
 
@@ -365,6 +377,7 @@ python3 server.py [--host 0.0.0.0] [--port 8000]
 | `--idle-minutes` | `10` | How long an empty game stays open. |
 | `--drafts-file` | `drafts.json` next to `server.py` | Players' draft recipes and promotion proposals. |
 | `--prizes-file` | `prizes.json` next to `server.py` | Each 12-hour window's prize, who won it and streaks. |
+| `--challenges-file` | `challenges.json` next to `server.py` | The challenges players built and each player's saved play of them. |
 | `--daily-file` | `daily.json` next to `server.py` | The earlier daily challenge's file: streaks are carried over from it once, and deleted accounts are removed from it. |
 | `--profile-file` | `profiles.json` next to `server.py` | Each account's achievement counters and the achievements earned in shared games, prize challenges and races. |
 | `--pool-file` | `challenge_pool.json` next to a recipe file called `recipes.json` | The private pool of challenge prizes, kept out of git like the recipe book. A broken file stops the start; without one there are no prizes. |
@@ -550,12 +563,13 @@ below, more:
 | Saved games | `saves/<game>.json` | One file each; deleted after 3 days. |
 | Draft recipes, promotion proposals | `drafts.json` | Deleted with the account's other data by `accounts_admin.py delete` (proposals stay on record). |
 | Prizes offered, wins and streak days | `prizes.json` | The last 400 days. A damaged file is reported, never overwritten. |
+| Built challenges and saved play of them | `challenges.json` | Until deleted by the maker, an administrator or account deletion. |
 | Icon designs and proposals | `icons.json`, `icon_files/` | Deleting an account deletes its designs; proposals stay on record. |
 | Which design patches are on | `patches_state.json` | `off`, `preview` or `on` per patch; the patches themselves are files in `patches/`. |
 | Running games | memory only | Lost if the server stops; `reload.py` carries them across a restart via `reload_snapshot.json`. |
 
 If you keep the project in git, add `accounts.json`, `saves/`, `*.pem`,
-`drafts.json`, `daily.json`, `prizes.json`, `reload_snapshot.json*`, `alchemy.pid`, `aigen/cache/`, `aigen/model.json` and
+`drafts.json`, `daily.json`, `prizes.json`, `challenges.json`, `reload_snapshot.json*`, `alchemy.pid`, `aigen/cache/`, `aigen/model.json` and
 `aigen/runs/` to `.gitignore`.
 
 ## Going live
@@ -678,6 +692,7 @@ skipped if `recipes.json` is missing.
 | `recipes.py`, `hints.py` | Recipe file loading and checking; hint logic. |
 | `race.py` | Race rooms: lobby, countdown, standings and the winner. |
 | `prizes.py`, `challenges.py`, `routes.py` | Prize windows, wins and streaks; the challenge object and access check; the route search. |
+| `custom.py` | The challenges players build and the saved play of them. |
 | `validate_recipes.py`, `recipe_report.py`, `recipe_flowchart.py` | Recipe tools. |
 | `static/` | The pages: login, home, game, race and the rest; they adapt to phones, tablets and desktops. |
 | `static/create.*`, `static/admin.*` | The Create Recipes page and the admin review page. |
