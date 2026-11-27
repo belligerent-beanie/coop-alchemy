@@ -413,6 +413,13 @@ function setPlayers(list) {
     name.textContent = p.name;
     li.dataset.pid = p.pid;
     li.append(dot, name);
+    if (p.level) {
+      const rank = document.createElement("span");
+      rank.className = "level";
+      rank.textContent = `Lv ${p.level}`;
+      rank.title = `Almanac level ${p.level}`;
+      li.append(rank);
+    }
     if (p.pid === me.pid) {
       const you = document.createElement("span");
       you.className = "you";
@@ -1603,6 +1610,11 @@ const handlers = {
 
   players(s) {
     setPlayers(s.players);
+  },
+
+  almanac(d) {
+    const names = d.elements.map((e) => `${e.emoji || ""} ${e.label}`.trim()).join(", ");
+    toast(`📖 Added to your Almanac: ${names}`);
   },
 
   discovered(d) {

@@ -89,7 +89,7 @@ this file in the same commit (and add a line to the [change log](#change-log)).
 
 | Endpoint | Auth | Description |
 |---|---|---|
-| `GET /solo` | session | `{"found", "total", "complete", "may_create", "achievements": [{"id", "icon", "title", "description", "earned_at"}]}`: the caller's solo-mode progress, whether Create Recipes is open to them (administrators and bot accounts always may), and every achievement (`earned_at` is a unix time, or null). |
+| `GET /solo` | session | `{"found", "total", "complete", "hints", "level", "almanac_size", "prizes", "may_create", "achievements": [{"id", "icon", "title", "description", "earned_at"}]}`: the caller's solo-mode progress, whether Create Recipes is open to them (administrators and bot accounts always may), and every achievement (`earned_at` is a unix time, or null). |
 | `GET /profile` | session | `{"username", "member_since", "solo": {"found", "total", "complete"}, "stats": {"shared_finds", "shared_games", "epic_finds", "daily_done", "best_streak", "races_done", "race_wins", "struck", "emotes"}, "achievements": {"earned", "total", "recent": [{"id", "icon", "title", "description", "earned_at"}]}}`: the caller's own numbers for the home page (`member_since` is a unix time, or null for an account from before it was recorded; `recent` is the latest three). Nothing new is stored for it. |
 | `GET /achievements` | session | `{"solo": [...], "multiplayer": [...], "challenges": [...]}`: every achievement for the caller, each `{"id", "icon", "title", "description", "earned_at"}` (`earned_at` is a unix time, or null). The solo ones are the same as in `GET /solo`; the others are earned in shared games, the daily challenge and races. |
 | `GET /emotes` | session | `{"emotes": [{"id", "label", "glyph"}]}`: what players can send with `POST /g/<id>/emote` (the list lives in `emotes.py`). |
@@ -145,10 +145,11 @@ A ticket works once, so after a dropped connection a page asks for a fresh ticke
 | Event | Payload |
 |---|---|
 | `snapshot` | `{"challenge", "race", "you": pid, "game": {"id", "name", "creator", "solo", "hints_left"}, "genie", "total", "elements": [...], "players": [...], "tiles": [...]}` (`hints_left` is a number in a solo game and null elsewhere; each element has `"rarity"`). |
-| `players` | `{"players": [{"pid", "name", "color"}]}`: who is connected now. |
+| `players` | `{"players": [{"pid", "name", "color", "level"?}]}`: who is connected now; in shared games each person has their Almanac `level`. |
 | `discovered` | `{"id", "label", "emoji", "credit"?, "by", "rarity", "pid", "found", "total"}` (plus `"unlocked"` for Time, with `pid` null). `rarity` is `common`, `uncommon`, `rare` or `epic`: how far the element is from the starting elements compared with all the others. |
 | `visitor` | `{"name": "Mr Alchemy", "elements": [element with "by" and "rarity"], "found", "total", "before"}`: Mr Alchemy has visited and the elements are already unlocked for the room. Pages play a cutscene and reveal them one at a time; a player who joins during it simply gets them in the snapshot. Public games only, once per game. |
 | `emote` | `{"pid", "name", "emote"}`: someone sent an emote (an `id` from `GET /emotes`); everyone in the game gets it, the sender too. |
+| `almanac` | `{"elements": [...], "level"}`: what your combination in a shared game just added to your Almanac. Sent only to you. |
 | `achievement` | `{"id", "icon", "title", "description"}`: the player earned an achievement. Sent only to that player's own connections, in solo games, shared games, daily challenges and races. |
 | `genie` | `{"status", "used_by"}` |
 | `cursor` | `{"pid", "x", "y"}` (null `x`, `y`: hidden). |
@@ -249,6 +250,7 @@ Newest first. Add a line whenever an endpoint, event, status code or option is a
 - **2026-11 (profile)**: `GET /profile`.
 - **2026-11 (achievements)**: `GET /achievements`; the `achievement` event now also reaches players in shared games, daily challenges and races (to the one who earned it); option `--profile-file`; `profile` in the account-deletion summary.
 - **2026-11 (combination feats)**: a new solo achievement, `moonlight`, earned by combining two particular elements (`achievements.FEATS`) whatever the result; it appears in `GET /solo` and `GET /achievements` like any other, and a saved solo game keeps the feats it has made (`feats`).
+- **2026-11 (Almanac)**: shared-game combinations whose ingredients you already have join your Almanac (`almanac` event); `level` in `players`; `level`, `almanac_size` and `prizes` on `GET /solo`; one hint for each new level.
 - **2026-11 (prize pool)**: option `--pool-file`.
 - **2026-11 (checked requests)**: a `POST` value of the wrong type is refused with `400`, a sentence for the player in `error` and the field names in `problems`; extra fields are ignored. Every field is listed in [API_MODELS.md](API_MODELS.md).
 - **2026-11 (checked records)**: stored records are checked against `records.py`. A damaged one is left untouched and affects only its owner: `POST /login` answers `403` for a damaged account, and Solo or draft requests answer `500` for a damaged record of their own.

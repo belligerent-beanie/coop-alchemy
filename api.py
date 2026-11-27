@@ -307,6 +307,7 @@ class Seat(Sent):
     pid: str
     name: str
     color: str
+    level: int | None = None       # the person's Almanac level (shared games)
 
 
 class GenieStatus(Sent):
@@ -456,6 +457,11 @@ class Visitor(Sent):
     before: int
 
 
+class AlmanacGained(Sent):
+    elements: list[Element]        # new in your Almanac; sent to you alone
+    level: int
+
+
 class Emoted(Sent):
     pid: str
     name: str
@@ -472,7 +478,7 @@ EVENTS: dict[str, type[Sent]] = {
     "snapshot": Snapshot, "players": Players, "cursor": CursorMoved, "tile_added": TileAdded, "tile_grabbed": TileGrabbed,
     "tile_moved": TileMoved, "tile_dropped": TileDropped, "tile_removed": TileRemoved, "tiles_cleared": TilesCleared,
     "discovered": Discovered, "achievement": Achievement, "challenge_done": ChallengeDone, "race_won": RaceWon,
-    "genie": GenieChanged, "visitor": Visitor, "emote": Emoted, "ended": Ended,
+    "genie": GenieChanged, "visitor": Visitor, "emote": Emoted, "ended": Ended, "almanac": AlmanacGained,
 }
 
 

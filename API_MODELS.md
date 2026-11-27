@@ -86,6 +86,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `visitor` | `name` text, `elements` list of Element, `found` whole number, `total` whole number, `before` whole number |
 | `emote` | `pid` text, `name` text, `emote` text |
 | `ended` | `by` text, `saved` true/false, `awards` list of Award |
+| `almanac` | `elements` list of Element, `level` whole number |
 
 ## Replies
 
@@ -122,7 +123,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `RaceInfo` | `id` text, `goal` text, `goal_count` whole number, `target` Element or null |
 | `GameInfo` | `id` text, `name` text, `creator` text, `solo` true/false, `hints_left` whole number or null |
 | `GenieStatus` | `available` true/false, `element` text or null, `unlocked` true/false or null, `left` whole number or null, `total` whole number or null, `next_in` whole number or null |
-| `Seat` | `pid` text, `name` text, `color` text |
+| `Seat` | `pid` text, `name` text, `color` text, `level` whole number or null |
 | `Tile` | `id` text, `element` text, `x` number, `y` number, `held_by` text or null |
 | `HintReward` | `earned` whole number, `hints` whole number |
 | `UsedBy` | `name` text, `element` Element |

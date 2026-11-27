@@ -23,7 +23,7 @@ import time
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Protocol
 
 import categories
 import notes
@@ -89,6 +89,14 @@ class Player:
     token: str  # secret, used only by this player's browser
     pid: str    # public id, safe to broadcast
     name: str
+
+
+class AlmanacLink(Protocol):
+    """What a shared game needs from the players' Almanacs (games.py provides it)."""
+
+    def level(self, username: str) -> int: ...
+
+    def credit(self, username: str, ingredients: tuple[str, str], results: list[str]) -> list[str]: ...
 
 
 @dataclass(eq=False)
@@ -178,7 +186,8 @@ class GameState:
                  hint_wallet: Any = None,
                  pictures: PictureIndex | None = None,
                  visitors: VisitorPolicy | None = None,
-                 profile: Callable[[str, dict[str, int], dict[str, int]], list[str]] | None = None) -> None:
+                 profile: Callable[[str, dict[str, int], dict[str, int]], list[str]] | None = None,
+                 almanac: AlmanacLink | None = None) -> None:
         self.book = book
         # profiles.py: called as profile(username, add, best) to count something for an account; returns the account-wide achievements it earned
         self.profile = profile
@@ -232,6 +241,9 @@ class GameState:
         self._genie_used = 0
         self._players: dict[str, Player] = {}         # token -> player
         self._colors: dict[str, str] = {}             # pid -> colour
+        # shared games only: where a person's finds are credited, and the level shown beside their name (pid -> level)
+        self.almanac = None if challenge is not None or race is not None or solo is not None else almanac
+        self._levels: dict[str, int] = {}
         self._subs: list[Subscriber] = []
         self._tiles: dict[str, Tile] = {}             # shared workspace
         self._tile_seq = 0
@@ -275,7 +287,8 @@ class GameState:
             pid = sub.player.pid
             if pid not in seen:
                 seen.add(pid)
-                out.append({"pid": pid, "name": sub.player.name, "color": self._colors[pid]})
+                out.append({"pid": pid, "name": sub.player.name, "color": self._colors[pid],
+                            **({"level": self._levels[pid]} if pid in self._levels else {})})
         for player in self._virtual.values():
             if player.pid not in seen:
                 seen.add(player.pid)
@@ -622,7 +635,44 @@ class GameState:
                 self._player_names.append(name)
             self._players[player.token] = player
             self._last_active[player.token] = self._touched = self._clock()
+            self._note_level(player)
             return player
+
+    def _note_level(self, player: Player) -> bool:
+        """Look up the level shown beside a person's name; True if it changed. A damaged record just shows none."""
+        if self.almanac is None:
+            return False
+        try:
+            now = self.almanac.level(player.name)
+        except Exception as exc:
+            print(f"warning: could not read an Almanac level: {exc}", file=sys.stderr)
+            return False
+        changed = self._levels.get(player.pid) != now
+        self._levels[player.pid] = now
+        return changed
+
+    def _credit(self, player: Player, ingredients: tuple[str, str], results: tuple[str, ...]) -> None:
+        """Add what a person made to their Almanac, and tell them alone (call with the lock held)."""
+        if self.almanac is None or player.token in self._virtual:
+            return
+        try:
+            new = self.almanac.credit(player.name, ingredients, list(results))
+        except Exception as exc:  # an Almanac that cannot be reached must not break the game
+            print(f"warning: could not add to an Almanac: {exc}", file=sys.stderr)
+            return
+        if not new:
+            return
+        changed = self._note_level(player)
+        message = format_event("almanac", {"elements": [self._element_json(e) for e in new],
+                                           "level": self._levels.get(player.pid, 1)})
+        for sub in self._subs:
+            if sub.player.token == player.token:
+                try:
+                    sub.messages.put_nowait(message)
+                except queue.Full:
+                    sub.dead = True
+        if changed:
+            self._publish("players", {"players": self._online_players()})
 
     def add_virtual(self, raw_name: object) -> Player:
         """Seat a computer-controlled player (see bots.py). It plays through the same methods as a person, appears in the player list like
@@ -879,6 +929,22 @@ class GameState:
                 "players": list(self._player_names),
                 **({"hints": dict(self._hints), "feats": sorted(self._feats)} if self.solo is not None else {}),
             }
+
+    def absorb(self, found: dict[str, Any]) -> None:
+        """Take in what the account has found elsewhere since this solo game started."""
+        with self._lock:
+            added = [e for e in found if e in self.book.elements and e not in self._discovered]
+            if not added:
+                return
+            for eid in added:
+                self._discovered[eid] = found[eid] if isinstance(found[eid], str) else None
+            if self._djinn in added and self._genie_unlocked_at is None:
+                self._genie_unlocked_at = len(self._discovered)
+            for eid in added:
+                self._publish("discovered", {**self._element_json(eid, with_by=True), "pid": None,
+                                             "found": len(self._discovered), "total": self.total})
+            self._unlock_time()
+            self.report_solo()
 
     def restore(self, data: dict[str, Any]) -> None:
         """Load saved discoveries, Djinn state and player names, ignoring anything that no longer fits the recipes."""
@@ -1346,6 +1412,7 @@ class GameState:
                 self._publish("tile_removed", {"id": tile_id}, exclude_pid=player.pid)
             self._announce(player, new, base)
             self._announce_genie(genie_before)
+            self._credit(player, (element_a, b.element), results)
             created = []
             for i, r in enumerate(results):
                 offset = RESULT_OFFSET * i

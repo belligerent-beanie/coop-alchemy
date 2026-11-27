@@ -79,7 +79,8 @@ class EventTests(unittest.TestCase):
                         {"a": "air", "b": "air", "result": "Djinn"}, {"a": "mud", "b": "fire", "result": "clay"},
                         {"a": "steam", "b": "air", "result": "cloud"}],
         })
-        game = GameState(book, visitors=VisitorPolicy(chance=1.0), creator="ann")
+        registry = GameRegistry(book)
+        game = GameState(book, visitors=VisitorPolicy(chance=1.0), creator="ann", almanac=registry.almanac)
         ann, bob = game.join("ann"), game.join("bob")
         subs = [game.subscribe(ann.token), game.subscribe(bob.token)]
         seen: set[str] = set()

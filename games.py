@@ -62,6 +62,20 @@ def slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-")
 
 
+class SharedAlmanac:
+    """The players' Almanacs, as shared games see them (state.AlmanacLink)."""
+
+    def __init__(self, solo: SoloStore, starters: tuple[str, ...]) -> None:
+        self._solo = solo
+        self._starters = starters
+
+    def level(self, username: str) -> int:
+        return self._solo.almanac(username)["level"]
+
+    def credit(self, username: str, ingredients: tuple[str, str], results: list[str]) -> list[str]:
+        return self._solo.credit(username, ingredients, results, self._starters)
+
+
 class GameRegistry:
     def __init__(self, book: RecipeBook, *, max_games: int = MAX_GAMES,
                  idle_seconds: float = IDLE_CLOSE_SECONDS,
@@ -80,6 +94,9 @@ class GameRegistry:
         self.saves = saves or SaveStore(None)
         self.daily = daily or DailyStore(None, book)
         self.solo = solo or SoloStore(None)
+        self.solo.known_elements = set(book.elements)
+        self.solo.prize_names = set(pool or {})
+        self.almanac = SharedAlmanac(self.solo, book.starters)
         self.multiplayer_unlock_at = MULTIPLAYER_UNLOCK_AT   # achievements an account needs before shared games open (0: open to all)
         self.pictures = pictures   # None: no element has a picture
         self.visitors = visitors   # when Mr Alchemy visits public games; None: never
@@ -132,9 +149,15 @@ class GameRegistry:
             slug = slugify(name) or secrets.token_hex(3)
             if slug in self._games:
                 raise GameError(409, f"a game called {self._games[slug].name!r} is already running")
-            game = GameState(self.book, pictures=self.pictures, visitors=self.visitors, profile=self._profile, name=name, slug=slug, creator=creator, clock=self._clock)
+            game = GameState(self.book, pictures=self.pictures, visitors=self.visitors, profile=self._profile, name=name, slug=slug, creator=creator, clock=self._clock,
+                             almanac=self.almanac)
             self._games[slug] = game
             return game
+
+    def flush(self) -> None:
+        """Write what is held in memory: account counters and Almanac finds from shared games."""
+        self.profiles.flush()
+        self.solo.flush()
 
     # ---- solo mode ----------------------------------------------------------------
 
@@ -147,6 +170,7 @@ class GameRegistry:
             self._expire()
             for game in self._games.values():
                 if game.solo is not None and key_of(game.creator) == key_of(username):
+                    game.absorb(self.solo.load(username).get("discovered", {}))
                     return game
             slug = next(s for s in (f"solo-{secrets.token_hex(4)}" for _ in range(100)) if s not in self._games)
             game = GameState(self.book, pictures=self.pictures, visitors=self.visitors, profile=self._profile, name=f"Solo: {username}", slug=slug, creator=username, clock=self._clock,
@@ -168,7 +192,9 @@ class GameRegistry:
 
     def solo_status(self, username: str) -> dict[str, Any]:
         """{"found", "total", "complete"}: the account's solo progress. A running game is more up to date than the file."""
-        return {**self.solo.status(username), "hints": self.solo.hints(username)}
+        almanac = self.solo.almanac(username)
+        return {**self.solo.status(username), "hints": self.solo.hints(username), "level": almanac["level"],
+                "almanac_size": almanac["size"], "prizes": len(almanac["prizes"])}
 
     def overview(self) -> list[dict[str, Any]]:
         """Every running game for the administrator: its summary, its kind (game, daily or race) and whether it is private."""
@@ -378,7 +404,8 @@ class GameRegistry:
             creator = data.get("creator") if isinstance(data.get("creator"), str) else ""
             self._check_per_account(creator or username)
             # Saves from before games had a creator belong to whoever brings them back first.
-            game = GameState(self.book, pictures=self.pictures, visitors=self.visitors, profile=self._profile, name=name, slug=slug, creator=creator or username, clock=self._clock)
+            game = GameState(self.book, pictures=self.pictures, visitors=self.visitors, profile=self._profile, name=name, slug=slug, creator=creator or username, clock=self._clock,
+                             almanac=self.almanac)
             game.restore(data)
             self._games[slug] = game
             return game
@@ -416,7 +443,7 @@ class GameRegistry:
                                                 and not isinstance(reference, bool) else None)
                 solo = self._solo_saver(creator) if data.get("solo") is True and creator else None
                 game = GameState(self.book, pictures=self.pictures, visitors=self.visitors, profile=self._profile, name=name, slug=slug, creator=creator, clock=self._clock,
-                                 challenge=challenge, solo=solo,
+                                 challenge=challenge, solo=solo, almanac=self.almanac,
                                  hint_wallet=self.solo.wallet(creator) if solo is not None else None)
                 game.live_restore(data)
                 self._games[slug] = game

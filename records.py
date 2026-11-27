@@ -83,6 +83,8 @@ class Almanac(Stored):
     achievements: dict[str, float] = Field(default_factory=dict)   # achievement id -> unix time earned
     hints: Count | None = None                                     # hints left; None: the starting number
     hint_rewards: list[str] = Field(default_factory=list)          # daily-challenge rewards already paid
+    prizes: dict[str, float] = Field(default_factory=dict)         # prize element -> unix time it was won
+    level_paid: Count | None = None                                # the highest level that has paid its hint
 
 
 class Profile(Stored):

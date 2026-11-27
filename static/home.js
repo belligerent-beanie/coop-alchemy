@@ -386,7 +386,8 @@ async function loadSolo() {
   try {
     const s = await Auth.fetch("/solo");
     $("solo").hidden = false;
-    $("solo-count").textContent = s.total ? `${s.found} / ${s.total} found${s.complete ? " ✓" : ""}` : "";
+    $("solo-count").textContent = [s.total ? `${s.found} / ${s.total} found${s.complete ? " ✓" : ""}` : "",
+      s.level ? `Almanac level ${s.level}${s.prizes ? ` · ${s.prizes} prize${s.prizes === 1 ? "" : "s"}` : ""}` : ""].filter(Boolean).join(" · ");
     $("solo-bar-fill").style.width = s.total ? `${Math.min(100, (s.found / s.total) * 100)}%` : "0%";
     const bar = document.querySelector("#solo .journal-bar");
     bar.setAttribute("aria-valuemax", String(s.total || 1));

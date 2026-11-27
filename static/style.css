@@ -115,6 +115,7 @@ header {
 #key li { display: flex; align-items: center; gap: 6px; }
 #key .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
 #key .you { color: var(--muted); }
+#key .level { color: var(--muted); font-size: 0.75rem; border: 1px solid currentColor; border-radius: 6px; padding: 0 4px; }
 #key .report { padding: 0 5px; border: 0; background: none; color: var(--muted); font-size: 0.8rem; line-height: 1; opacity: 0.6; }
 #key .report:hover { opacity: 1; color: #d33; }
 /* a finger needs a bigger target; the negative margin keeps the player row from growing taller */

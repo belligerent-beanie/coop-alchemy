@@ -1875,7 +1875,7 @@ def park_games(server: AlchemyServer, thread: threading.Thread | None, registry:
     if thread is not None:
         thread.join()
     time.sleep(0.3)   # let requests already under way finish
-    registry.profiles.flush()
+    registry.flush()
     try:
         write_snapshot(args.snapshot_file, registry, accounts)
         print("Running games saved; a server started in the next few minutes carries them on.")
@@ -1902,7 +1902,7 @@ def run(server: AlchemyServer, registry: GameRegistry, accounts: AccountStore, a
     thread: threading.Thread | None = None
     threading.Thread(target=visitor_loop, args=(registry,), daemon=True, name="mr-alchemy").start()   # a reload re-runs main, so this restarts
     threading.Thread(target=metrics_loop, args=(server.metrics, registry), daemon=True, name="load-samples").start()
-    threading.Thread(target=profile_loop, args=(registry.profiles,), daemon=True, name="profile-saves").start()
+    threading.Thread(target=profile_loop, args=(registry,), daemon=True, name="profile-saves").start()
     if registry.bots is not None:
         threading.Thread(target=bot_loop, args=(registry.bots,), daemon=True, name="companions").start()
     if args.inactive_days > 0:
@@ -1934,7 +1934,7 @@ def run(server: AlchemyServer, registry: GameRegistry, accounts: AccountStore, a
         print("\nStopping.")
         park_games(server, thread, registry, accounts, args)
     finally:
-        registry.profiles.flush()
+        registry.flush()
         server.server_close()
         try:
             info = json.loads(Path(args.pid_file).read_text(encoding="utf-8"))
@@ -1978,7 +1978,7 @@ def reload_in_place(server: AlchemyServer, registry: GameRegistry, accounts: Acc
     Same process id and same listening socket; the new copy restores the snapshot at startup.
     Only returns (by raising) if the snapshot could not be written.
     """
-    registry.profiles.flush()   # the counters are written every few seconds; do not lose the latest to the reload
+    registry.flush()   # counters and Almanac finds are written every few seconds; do not lose the latest to the reload
     write_snapshot(args.snapshot_file, registry, accounts)
     fd = server.socket.fileno()
     os.set_inheritable(fd, True)

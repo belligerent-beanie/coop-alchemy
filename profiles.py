@@ -133,8 +133,9 @@ class ProfileStore:
             return 1 if removed is not None else 0
 
 
-def profile_loop(store: ProfileStore, seconds: float = 5.0) -> None:
-    """Write the counters every few seconds, forever. A failure here must never stop the server."""
+def profile_loop(store: Any, seconds: float = 5.0) -> None:
+    """Call store.flush() every few seconds, forever (the profile store, or the registry for everything held in memory).
+    A failure here must never stop the server."""
     while True:
         time.sleep(seconds)
         try:
