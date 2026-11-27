@@ -13,7 +13,7 @@ What this does and does not prove: it is Chromium's engine, so it covers touch h
 `pointer: coarse` rules. It is not iOS Safari (which has its own quirks: toolbar height, input zoom, notch spacing), so a quick
 look on a real iPhone and a real Android phone is still worth doing before announcing phone play.
 
-Nothing here needs more than the Python standard library and an installed Chrome (or Edge).
+Nothing here needs more than the game's own packages (requirements.txt) and an installed Chrome (or Edge).
 """
 from __future__ import annotations
 

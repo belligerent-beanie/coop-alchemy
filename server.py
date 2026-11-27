@@ -1,4 +1,4 @@
-"""Co-op Alchemy server (standard library only).
+"""Co-op Alchemy server.
 
 Run:
     python3 server.py [--host 0.0.0.0] [--port 8000]

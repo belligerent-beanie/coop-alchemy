@@ -1,4 +1,4 @@
-# Tooling configuration only: Co-op Alchemy is not a pip-installable package (it is stdlib-only, see requirements.txt).
+# Tooling configuration only: Co-op Alchemy is not a pip-installable package (its packages are in requirements.txt).
 # Ruff is the single authority for Python lint. CI fails on any Ruff finding, and SonarQube imports the same Ruff
 # report (see sonar-project.properties) so the two tools cannot disagree about what is a lint error.
 

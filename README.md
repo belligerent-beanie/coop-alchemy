@@ -2,13 +2,16 @@
 
 A co-op, multiplayer element-combination game for a local network. Players share
 one workspace: drag elements onto each other to combine them, and every discovery
-goes into a book everyone shares. It is written with the Python standard library
-only (no packages to install), and the browser side is plain HTML, CSS and
+goes into a book everyone shares. It is written in Python (the standard library, plus
+[Pydantic](https://docs.pydantic.dev) for strictly shaped data), and the browser side is plain HTML, CSS and
 JavaScript.
 
 ## Requirements
 
 - Python 3.10 or newer (developed and tested on 3.13).
+- The packages in `requirements.txt`:
+  `pip install --require-hashes --only-binary :all: -r requirements.txt`
+  (or `conda env create -f environment.yml`).
 - A current browser for every player, on a laptop, a tablet or a phone. On a touch screen you tap an element to add it
   and drag tiles together to combine them; the layout changes to suit portrait and landscape.
 - A recipe file (see [Recipes](#recipes)). The real recipe book and the element pictures are **private**: they are not in the git
@@ -207,7 +210,7 @@ players have proposed on top of it. Tags warn when a proposal needs an element t
 proposed yet, or competes with another proposal for the same pair. Any admin can answer; the
 first answer wins. **Approved so far** collects accepted proposals the recipe file doesn't
 have yet, as a snippet with `"credit"` on every new element and recipe (the recipe loader
-ignores that extra key). Accepting does **not** edit `recipes.json`: paste the snippet
+accepts it). Accepting does **not** edit `recipes.json`: paste the snippet
 in yourself, check it with `validate_recipes.py`, then run `python3 reload.py`.
 
 ### AI suggestions (`aigen/`)
@@ -215,7 +218,7 @@ in yourself, check it with `validate_recipes.py`, then run `python3 reload.py`.
 An optional tool that proposes new elements and recipes with a local language model
 ([LM Studio](https://lmstudio.ai)) and sends them to the admin review page like any player's
 proposal. Nothing is added to `recipes.json` automatically: an admin still accepts or rejects
-every recipe. It needs no packages beyond Python itself.
+every recipe. It needs no packages beyond the game's own.
 
 How it works: the model invents names, and a small scorer trained on your own `recipes.json`
 throws out suggestions that don't look like your recipes. Suggestions are credited to the account
@@ -506,6 +509,8 @@ The game reads one JSON file:
 - A recipe's `result` can be one id or a list (the combination then makes several
   elements). `a + b` and `b + a` are the same recipe. Repeats are merged rather
   than rejected.
+- Nothing else may appear: an unknown field (a misspelt `"resutl"`, say), or a number where text belongs, is refused with
+  the element or recipe it is in.
 - `credit` (optional, on an element): who proposed it. The review page's snippet adds it, and the game marks such elements with a ★ in the list and "Player recipe, proposed by …" in the tooltip, so they stay distinguishable from the original recipes after you paste them in. Recipes may carry a `credit` too; it is kept for your records.
 - Pictures: see [Element pictures](#element-pictures). An element without a picture
   shows its emoji (or first letter).

@@ -1,6 +1,6 @@
-# Co-op Alchemy in a container. The server uses only the Python standard library, so the image is just Python plus this folder.
+# Co-op Alchemy in a container: Python, the packages in requirements.txt (Pydantic) and this folder.
 #
-# Built and run on Docker Desktop for Windows (2026-11-07): the image builds, runs as the non-root user below, reports healthy,
+# Built and run on Docker Desktop for Windows (2026-11-07, before the packages were added; not rebuilt since): the image builds, runs as the non-root user below, reports healthy,
 # keeps accounts and solo progress in /data across a restart, and serves element pictures. Not yet tried on the real server.
 # test_deploy_files.py also checks that every option used below exists (the supervisor's, and the server's after "--").
 #
@@ -12,6 +12,9 @@ FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 ALCHEMY_DATA_DIR=/data
 WORKDIR /app
 RUN useradd --create-home --uid 10001 alchemy && mkdir /data && chown alchemy /data
+# first, on its own, so a code change does not install them again
+COPY requirements.txt /app/
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
 COPY --chown=alchemy . /app
 USER alchemy
 
