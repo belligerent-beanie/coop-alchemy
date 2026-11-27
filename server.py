@@ -153,6 +153,7 @@ from metrics import Metrics, metrics_loop
 from namefilter import NameFilter
 from patches import PatchError, PatchStore
 from pictures import PictureIndex, slugify
+from pool import PoolError, load_pool
 from profiles import ProfileStore, profile_loop
 from ratelimit import ACTION_BURST, ACTION_RATE, MOTION_BURST, MOTION_RATE, TokenBuckets
 from recipes import RecipeError, load_recipes
@@ -1637,6 +1638,8 @@ def main() -> int:
     parser.add_argument("--host", default="0.0.0.0")  # noqa: S104  (listens on every interface on purpose: a tunnel/proxy fronts it)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--recipes", default=str(BASE_DIR / "recipes.json"))
+    parser.add_argument("--pool-file", default=str(BASE_DIR / "challenge_pool.json"),
+                        help="the private pool of challenge prizes (default: ./challenge_pool.json; without the file there are no prizes)")
     parser.add_argument("--elements-dir", default=str(BASE_DIR / "static" / "elements"),
                         help="where the element pictures are kept, one <name>.png each (default: static/elements); like the recipe file, "
                              "they are not part of the git repository")
@@ -1740,8 +1743,14 @@ def main() -> int:
                   "(or pass --recipes FILE). test_recipes.json is a small made-up set that is enough to try the game.", file=sys.stderr)
         return 1
 
+    try:
+        # Like the recipe book, the prize pool is private and written by hand: a broken one stops the start; without one there are no prizes.
+        pool = load_pool(args.pool_file, book) if Path(args.pool_file).is_file() else {}
+    except PoolError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     saves = SaveStore(args.saves_dir)
-    registry = GameRegistry(book, max_games=max(1, args.max_games), idle_seconds=args.idle_minutes * 60, saves=saves,
+    registry = GameRegistry(book, pool=pool, max_games=max(1, args.max_games), idle_seconds=args.idle_minutes * 60, saves=saves,
                             pictures=PictureIndex(Path(args.elements_dir), book),
                             visitors=VisitorPolicy(enabled=args.mr_alchemy == "on", chance=min(1.0, max(0.0, args.mr_alchemy_chance)),
                                                    min_seconds=max(0.0, args.mr_alchemy_min) * 60,
@@ -1825,6 +1834,8 @@ def main() -> int:
     if server.invites is not None:
         print("Signup needs an invite code. Make some with: python3 accounts_admin.py invite create --count 5")
     print(f"{len(book.elements)} elements, {len(book.lookup)} recipes loaded.")
+    playable = sum(1 for entry in pool.values() if entry.made_by)
+    print(f"{playable} challenge prizes loaded." if pool else "No challenge pool: there are no prizes.")
     if book.notes:
         print(f"{len(book.notes)} repeated recipe(s) were merged or ignored "
               "(run validate_recipes.py to see which).")

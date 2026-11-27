@@ -373,6 +373,7 @@ python3 server.py [--host 0.0.0.0] [--port 8000]
 | `--drafts-file` | `drafts.json` next to `server.py` | Players' draft recipes and promotion proposals. |
 | `--daily-file` | `daily.json` next to `server.py` | The daily challenge's targets, routes, attempts used and scores (the last 400 days). |
 | `--profile-file` | `profiles.json` next to `server.py` | Each account's achievement counters and the achievements earned in shared games, daily challenges and races. |
+| `--pool-file` | `challenge_pool.json` next to `server.py` | The private pool of challenge prizes, kept out of git like the recipe book. A broken file stops the start; without one there are no prizes. |
 | `--solo-file` | `solo.json` next to `server.py` | Each account's solo-mode progress and whether it has found everything (which opens Create Recipes). |
 | `--snapshot-file` | `reload_snapshot.json` next to `server.py` | Where running games are parked during a reload. |
 | `--pid-file` | `alchemy.pid` next to `server.py` | Lets `reload.py` find the running server. |

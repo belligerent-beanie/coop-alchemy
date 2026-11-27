@@ -249,6 +249,7 @@ Newest first. Add a line whenever an endpoint, event, status code or option is a
 - **2026-11 (profile)**: `GET /profile`.
 - **2026-11 (achievements)**: `GET /achievements`; the `achievement` event now also reaches players in shared games, daily challenges and races (to the one who earned it); option `--profile-file`; `profile` in the account-deletion summary.
 - **2026-11 (combination feats)**: a new solo achievement, `moonlight`, earned by combining two particular elements (`achievements.FEATS`) whatever the result; it appears in `GET /solo` and `GET /achievements` like any other, and a saved solo game keeps the feats it has made (`feats`).
+- **2026-11 (prize pool)**: option `--pool-file`.
 - **2026-11 (checked requests)**: a `POST` value of the wrong type is refused with `400`, a sentence for the player in `error` and the field names in `problems`; extra fields are ignored. Every field is listed in [API_MODELS.md](API_MODELS.md).
 - **2026-11 (checked records)**: stored records are checked against `records.py`. A damaged one is left untouched and affects only its owner: `POST /login` answers `403` for a damaged account, and Solo or draft requests answer `500` for a damaged record of their own.
 - **2026-11 (picker removed)**: pages no longer load a UI picker for designers (it is now the separate SiteCleaner extension); `designer` on `GET /me` and `POST /patches/set` are unchanged.

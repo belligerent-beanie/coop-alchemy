@@ -19,13 +19,14 @@ import string
 import threading
 import time
 import unicodedata
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 import records
 from accounts import key_of
 from achievements import MULTIPLAYER_UNLOCK_AT, unlock_progress
 from daily import MAX_ATTEMPTS, TIERS, DailyStore, reference_sizes, target_pools
 from pictures import PictureIndex
+from pool import PoolEntry
 from profiles import ProfileStore
 from race import GOALS, RaceRoom
 from recipes import RecipeBook, depths
@@ -71,8 +72,10 @@ class GameRegistry:
                  pictures: PictureIndex | None = None,
                  visitors: VisitorPolicy | None = None,
                  profiles: ProfileStore | None = None,
-                 max_per_account: int = 0) -> None:
+                 max_per_account: int = 0,
+                 pool: Mapping[str, PoolEntry] | None = None) -> None:
         self.book = book
+        self.pool = dict(pool or {})   # the challenge prizes (pool.py); empty: no prizes
         self.max_per_account = max_per_account  # running public games one account may have started (0 = no limit)
         self.saves = saves or SaveStore(None)
         self.daily = daily or DailyStore(None, book)

@@ -44,7 +44,7 @@ from ops import smoke_test, supervise  # noqa: E402
 SLOW_TESTS = ("test_aigen.py",)
 # The private recipe book and pictures are not in git, but they were once, and an old commit still has them. Moving the live folder
 # onto a commit that no longer has them would make git delete them, and moving it onto an old one would put old copies back.
-PRIVATE_PATHS = ("recipes.json", "recipes.mmd", "recipes.svg", "recipes.html", "static/elements")
+PRIVATE_PATHS = ("recipes.json", "challenge_pool.json", "recipes.mmd", "recipes.svg", "recipes.html", "static/elements")
 KEEP_DIR = ".deploy-keep"
 
 
