@@ -12,7 +12,7 @@ Two route searches are run and the shorter route is taken, together with the cre
 them promises the shortest route, so a very tight limit can be refused although a better player could meet it. A route found
 assumes no wrong try, and a time limit cannot be checked.
 
-Nothing in the running game uses this module yet.
+Prize challenges are played through games.py; custom challenges have no builder yet.
 """
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ from typing import Annotated, Collection, Iterable, Literal, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from daily import best_route
 from hints import find_element
 from pool import PoolEntry
 from recipes import MAX_ID_LEN, Element, RecipeBook, depths, pair_key
+from routes import best_route
 from state import TIME, TIME_UNLOCK_AT
 
 STARTERS = ("water", "fire", "earth", "air")
@@ -201,7 +201,7 @@ def _in_order(book: RecipeBook, start: set[str], pairs: Iterable[tuple[str, str]
 
 
 def _shallow_search(book: RecipeBook, start: set[str], targets: tuple[str, ...]) -> Route | None:
-    """The daily challenge's search (daily.best_route), one target after another."""
+    """The shallow search (routes.best_route), one target after another."""
     have, route = set(start), []
     for target in targets:
         if target in have:
@@ -295,14 +295,15 @@ def difficulty(steps: int, prize: PoolEntry | None = None) -> Colour:
 
 
 def open_challenge(book: RecipeBook, pool: Mapping[str, PoolEntry], challenge: Challenge, almanac: Collection[str],
-                   attempt: Attempt | None = None) -> Opening:
+                   attempt: Attempt | None = None, unlocked: bool = False) -> Opening:
+    # `unlocked`: the account may play challenges whatever its size (it played them before there was a lock)
     """What happens when a player with this Almanac opens the challenge. A started attempt is never withdrawn."""
     size = len(set(almanac))
     if attempt is not None and not attempt.failed:
         return Opening(is_completable=True, almanac_size=size, attempt=attempt)
     if attempt is not None and not challenge.allow_retry:
         return Opening(is_completable=False, almanac_size=size, reason="no_retry", attempt=attempt)
-    if size < UNLOCK_AT:
+    if size < UNLOCK_AT and not unlocked:
         return Opening(is_completable=False, almanac_size=size, reason="locked", unlock_at=UNLOCK_AT)
 
     played = overlay(book, pool, challenge)

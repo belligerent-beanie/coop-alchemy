@@ -15,6 +15,7 @@ saves/
 *.pem
 drafts.json
 daily.json
+prizes.json
 solo.json
 profiles.json
 reload_snapshot.json*

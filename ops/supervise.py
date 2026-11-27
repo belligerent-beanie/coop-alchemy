@@ -63,7 +63,7 @@ WINDOWS = os.name == "nt"
 # The server's data files, all in the data folder: (option, file name). Mirrors what the Docker image and the old restart
 # script passed, plus the newer stores.
 DATA_OPTIONS = (
-    ("--accounts-file", "accounts.json"), ("--daily-file", "daily.json"), ("--drafts-file", "drafts.json"),
+    ("--accounts-file", "accounts.json"), ("--daily-file", "daily.json"), ("--prizes-file", "prizes.json"), ("--drafts-file", "drafts.json"),
     ("--invites-file", "invites.json"), ("--reports-file", "reports.json"), ("--solo-file", "solo.json"),
     ("--profile-file", "profiles.json"), ("--saves-dir", "saves"), ("--snapshot-file", "reload_snapshot.json"),
     ("--pid-file", "alchemy.pid"), ("--icons-file", "icons.json"), ("--icon-files-dir", "icon_files"),

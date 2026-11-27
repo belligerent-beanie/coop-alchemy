@@ -111,12 +111,12 @@ BADGES: tuple[Badge, ...] = (
     Badge("mp_struck", "🎩", "Struck by Mr Alchemy", "Be in a game when Mr Alchemy drops in.", "multiplayer", lambda c: _n(c, "struck") >= 1),
     Badge("mp_struck_5", "🪄", "Mr Alchemy's favourite", "Be struck by Mr Alchemy five times.", "multiplayer", lambda c: _n(c, "struck") >= 5),
     Badge("mp_emote", "😀", "Say it with a glyph", "Send an emote.", "multiplayer", lambda c: _n(c, "emotes") >= 1),
-    # the daily challenge and races
-    Badge("ch_daily", "📅", "Daily habit", "Finish a daily challenge.", "challenges", lambda c: _n(c, "daily_done") >= 1),
-    Badge("ch_daily_7", "🗓️", "Creature of habit", "Finish 7 daily challenges.", "challenges", lambda c: _n(c, "daily_done") >= 7),
-    Badge("ch_hard", "🔥", "The hard way", "Finish a hard daily challenge.", "challenges", lambda c: _n(c, "daily_hard") >= 1),
-    Badge("ch_streak_3", "⚡", "On a roll", "Finish a daily challenge three days in a row.", "challenges", lambda c: _n(c, "daily_streak") >= 3),
-    Badge("ch_streak_7", "🌟", "A whole week", "Finish a daily challenge seven days in a row.", "challenges", lambda c: _n(c, "daily_streak") >= 7),
+    # prize challenges and races
+    Badge("ch_daily", "📅", "Prize hunter", "Win a prize challenge.", "challenges", lambda c: _n(c, "daily_done") >= 1),
+    Badge("ch_daily_7", "🗓️", "Creature of habit", "Win 7 prize challenges.", "challenges", lambda c: _n(c, "daily_done") >= 7),
+    Badge("ch_hard", "🔥", "The hard way", "Win a prize that was red for you.", "challenges", lambda c: _n(c, "daily_hard") >= 1),
+    Badge("ch_streak_3", "⚡", "On a roll", "Win a prize three days in a row.", "challenges", lambda c: _n(c, "daily_streak") >= 3),
+    Badge("ch_streak_7", "🌟", "A whole week", "Win a prize seven days in a row.", "challenges", lambda c: _n(c, "daily_streak") >= 7),
     Badge("ch_race", "🏁", "Off the blocks", "Finish a race.", "challenges", lambda c: _n(c, "race_done") >= 1),
     Badge("ch_win", "🏆", "First past the post", "Win a race.", "challenges", lambda c: _n(c, "race_wins") >= 1),
     Badge("ch_wins_5", "🥇", "Serial winner", "Win five races.", "challenges", lambda c: _n(c, "race_wins") >= 5),
@@ -141,25 +141,27 @@ def describe_badges(earned: dict[str, int]) -> dict[str, list[dict[str, Any]]]:
 
 # ---- the multiplayer unlock ---------------------------------------------------------------------------------------------
 #
-# Shared games open once an account has MULTIPLAYER_UNLOCK_AT achievements. What counts is what can be earned without them: every
-# solo achievement, plus the daily-challenge and race ones ("challenges"). Shared-game achievements do not count, since they
-# can only be earned inside shared games. An account that has already played a shared game keeps its access (it was playing before
-# the unlock existed), and administrators are never locked out.
+# Shared games open once an account's Almanac holds MULTIPLAYER_UNLOCK_AT elements (almanac.py). An account that has already
+# played a shared game, or had earned the ten achievements that used to open them, keeps its access, and administrators are
+# never locked out.
 
-MULTIPLAYER_UNLOCK_AT = 10
+MULTIPLAYER_UNLOCK_AT = 25     # Almanac size from which shared games open
+OLD_UNLOCK_ACHIEVEMENTS = 10    # the earlier rule: an account that had met it keeps shared games
 
 
-def unlock_progress(solo_earned: dict[str, int], badges_earned: dict[str, int], counters: dict[str, int],
+def unlock_progress(size: int, solo_earned: dict[str, int], badges_earned: dict[str, int], counters: dict[str, int],
                     admin: bool = False, needed: int = MULTIPLAYER_UNLOCK_AT) -> dict[str, Any]:
-    """{"unlocked", "earned", "needed", "reason"}: whether shared games are open to an account, and how far it has got."""
-    earned = sum(1 for a in solo_earned if a in BY_ID) + sum(
+    """{"unlocked", "earned", "needed", "reason"}: whether shared games are open to an account; "earned" is its Almanac size."""
+    achievements = sum(1 for a in solo_earned if a in BY_ID) + sum(
         1 for b in badges_earned if b in BADGES_BY_ID and BADGES_BY_ID[b].scope == "challenges")
     if admin:
         reason = "admin"
     elif counters.get("games", 0) >= 1:
         reason = "played"
-    elif earned >= needed:
+    elif size >= needed:
+        reason = "almanac"
+    elif achievements >= OLD_UNLOCK_ACHIEVEMENTS:
         reason = "achievements"
     else:
         reason = ""
-    return {"unlocked": bool(reason), "earned": earned, "needed": needed, "reason": reason}
+    return {"unlocked": bool(reason), "earned": size, "needed": needed, "reason": reason}

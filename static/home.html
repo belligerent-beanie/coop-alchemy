@@ -32,7 +32,7 @@
         <button type="button" id="hero-start" class="btn big">▶ Start playing</button>
         <span id="hero-error" class="error" role="alert"></span>
       </p>
-      <p class="muted">Earn 10 achievements to unlock Multiplayer and play with friends.</p>
+      <p class="muted">Find 25 elements to unlock Multiplayer and play with friends.</p>
     </section>
 
     <div class="home-tabs" role="tablist" aria-label="Ways to play">
@@ -50,11 +50,10 @@
         <button type="button" id="solo-start" class="btn">Play solo</button>
         <span id="solo-error" class="error" role="alert"></span>
       </p>
-      <h3 class="daily-sub">Achievements <span id="achievement-count" class="muted"></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-ach" aria-expanded="false">?</button><span role="tooltip" id="tip-ach" class="help-pop">Earned automatically as you play. Solo and daily challenge achievements both count towards the 10 that unlock Multiplayer.</span></span></h3>
+      <h3 class="daily-sub">Achievements <span id="achievement-count" class="muted"></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-ach" aria-expanded="false">?</button><span role="tooltip" id="tip-ach" class="help-pop">Earned automatically as you play.</span></span></h3>
       <ul id="achievements" class="achievements"></ul>
-      <p id="solo-hints" class="solo-hints">💡 <strong id="solo-hints-count">3</strong> <span id="solo-hints-word">hints</span> left. <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-hints" aria-expanded="false">?</button><span role="tooltip" id="tip-hints" class="help-pop">Open <strong>💡 Hints</strong> inside a Solo game to use one. You start with 3 and they never refill by themselves. A hint that finds nothing is free. Earn <strong>+1</strong> for each daily challenge you finish while on a streak of 2 or more days.</span></span>
-        <span class="muted">Hints never refill by themselves: finish a daily challenge on a streak of 2 or more days to earn 1 more
-        (see the Challenges tab). Open <em>💡 Hints</em> inside a game to use one.</span></p>
+      <p id="solo-hints" class="solo-hints">💡 <strong id="solo-hints-count">3</strong> <span id="solo-hints-word">hints</span> left. <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-hints" aria-expanded="false">?</button><span role="tooltip" id="tip-hints" class="help-pop">Open <strong>💡 Hints</strong> inside a Solo game to use one. You start with 3, and each new Almanac level gives you <strong>+1</strong>. A hint that finds nothing is free. Prize challenges have no hints.</span></span>
+        <span class="muted">Each new Almanac level earns 1 more. Open <em>💡 Hints</em> inside a game to use one.</span></p>
     </section>
 
     <section>
@@ -73,14 +72,13 @@
 
     <div class="home-panel" id="panel-multiplayer" role="tabpanel" aria-labelledby="home-tab-multiplayer" hidden>
     <section id="mp-locked" class="locked-card" hidden>
-      <h2>🔒 Multiplayer is locked <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-locked" aria-expanded="false">?</button><span role="tooltip" id="tip-locked" class="help-pop">Shared games open once you have earned 10 achievements from Solo and the daily challenge. This gives you a feel for the game before you play with others, and shared-game achievements do not count since you could not earn them yet.</span></span></h2>
-      <p>Play with friends once you have earned <strong id="mp-needed">10</strong> achievements. You have
-        <strong id="mp-earned">0</strong> so far.</p>
-      <div class="journal-bar" role="progressbar" aria-label="Achievements towards Multiplayer" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"><div id="mp-bar-fill"></div></div>
-      <p class="muted">Solo achievements and daily challenge achievements both count. The quickest way: find elements in Solo, and finish a daily challenge.</p>
+      <h2>🔒 Multiplayer is locked <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-locked" aria-expanded="false">?</button><span role="tooltip" id="tip-locked" class="help-pop">Shared games open once your Almanac holds 25 elements. This gives you a feel for the game before you play with others.</span></span></h2>
+      <p>Play with friends once your Almanac holds <strong id="mp-needed">25</strong> elements. It holds
+        <strong id="mp-earned">4</strong> so far.</p>
+      <div class="journal-bar" role="progressbar" aria-label="Almanac size towards Multiplayer" aria-valuemin="0" aria-valuemax="25" aria-valuenow="0"><div id="mp-bar-fill"></div></div>
+      <p class="muted">The quickest way: find elements in Solo.</p>
       <p class="home-links">
         <button type="button" class="btn" data-goto="solo">Go to Solo</button>
-        <button type="button" class="btn" data-goto="challenges">Go to Challenges</button>
       </p>
     </section>
     <div id="mp-content">
@@ -122,23 +120,13 @@
     </div>
 
     <div class="home-panel" id="panel-challenges" role="tabpanel" aria-labelledby="home-tab-challenges" hidden>
-    <section id="daily" hidden>
-      <h2>Daily challenge <span id="daily-date" class="muted"></span> <span id="daily-streak" class="streak" hidden></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-daily" aria-expanded="false">?</button><span role="tooltip" id="tip-daily" class="help-pop">Everyone gets the same targets each day. Reach the target while unlocking as few elements as you can: fewer is a better score. Finish on two or more days in a row and every challenge you finish after that also earns <strong>1 Solo hint</strong>.</span></span></h2>
-      <p class="muted">Start with the basic elements and discover a target while unlocking as few elements as you
-        can. There are three difficulties, with 3 attempts each per day.</p>
-      <div id="daily-tiers"></div>
-      <p class="home-links">
-        <button type="button" id="daily-share" class="btn">Copy today's result</button>
-        <span id="daily-share-msg" class="muted"></span>
-      </p>
-      <p id="daily-error" class="error" role="alert"></p>
-      <h3 class="daily-sub">This week <span id="week-label" class="muted"></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-week" aria-expanded="false">?</button><span role="tooltip" id="tip-week" class="help-pop">Points for the week (Monday to Sunday). A finished challenge is worth 100 × the reference score ÷ your score, so matching the reference route is 100 and using twice as many elements is 50. Your best of each difficulty each day counts.</span></span></h3>
-      <ol id="week-board" class="daily-board"></ol>
-      <p id="week-empty" class="muted" hidden>Nobody has finished a challenge this week yet.</p>
-      <p class="muted daily-note">Weekly points: a finished challenge is worth 100 × reference ÷ your score, and your
-        best of each difficulty each day counts.</p>
-      <details id="daily-history">
-        <summary>Past days</summary>
+    <section id="prize" hidden>
+      <h2>Prize challenge <span id="prize-streak" class="streak" hidden></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-prize" aria-expanded="false">?</button><span role="tooltip" id="tip-prize" class="help-pop">A new prize every 12 hours, the same for everyone. You play on your own, starting from your Almanac, and make it to add a Prize Element to your Almanac. The face shows how hard it is for you. No hints. Winning on days in a row builds a streak.</span></span></h2>
+      <p class="muted">Make the prize from what you have found. What you discover on the way stays yours.</p>
+      <div id="prize-card"></div>
+      <p id="prize-error" class="error" role="alert"></p>
+      <details id="prize-history">
+        <summary>Past prizes</summary>
         <div id="history-body" class="muted">Loading…</div>
       </details>
     </section>
@@ -149,7 +137,7 @@
     </section>
 
     <section id="races">
-      <h2>Race <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-race" aria-expanded="false">?</button><span role="tooltip" id="tip-race" class="help-pop">Everyone races in their own world, starting from only the basic elements. The first to reach the goal wins. Races open to everyone, and finishing or winning one earns achievements that count towards unlocking Multiplayer.</span></span></h2>
+      <h2>Race <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-race" aria-expanded="false">?</button><span role="tooltip" id="tip-race" class="help-pop">Everyone races in their own world, starting from only the basic elements. The first to reach the goal wins. Races are open to everyone, and finishing or winning one earns achievements.</span></span></h2>
       <p class="muted">Everyone gets their own world with only the starting elements. The first to reach the goal
         wins. Up to 6 racers.</p>
       <p id="race-mine" hidden>You are in a race: <a id="race-mine-link" class="btn" href="#">Go to your race</a></p>
@@ -190,7 +178,7 @@
     </form>
     <div id="delete-box">
       <h2>Delete my account</h2>
-      <p class="muted">This removes your account, your recipe drafts, daily scores, achievements and Solo progress, and saved games nobody else played; your
+      <p class="muted">This removes your account, your recipe drafts, prizes, achievements and Almanac, and saved games nobody else played; your
         name in shared saved games becomes "deleted player". It cannot be undone.
         <a href="/privacy">What is stored</a></p>
       <form id="delete-form" autocomplete="off">
@@ -203,7 +191,7 @@
     </div>
   </dialog>
   <script src="/static/auth.js"></script>
-  <script src="/static/daily-common.js"></script>
+  <script src="/static/prize-common.js"></script>
   <script src="/static/home.js"></script>
 </body>
 </html>

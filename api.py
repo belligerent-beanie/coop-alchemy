@@ -76,15 +76,6 @@ class ById(Request):
     id: str | None = None
 
 
-class StartDaily(Request):
-    tier: str | None = None
-    fresh: bool | None = None
-
-
-class RevealDaily(Request):
-    tier: str | None = None
-
-
 class CreateRace(Request):
     goal: str | None = None
 
@@ -218,7 +209,7 @@ REQUESTS: dict[str, type[Request]] = {
     "/resend-verification": ResendVerification,
     "/account/change-password": ChangePassword, "/account/delete": DeleteAccount,
     "/games": CreateGame, "/games/resume": ById, "/solo/start": Empty,
-    "/daily/start": StartDaily, "/daily/reveal": RevealDaily, "/races": CreateRace,
+    "/prize/start": Empty, "/races": CreateRace,
     "/races/<id>/join": Empty, "/races/<id>/leave": Empty, "/races/<id>/start": Empty,
     "/g/<id>/join": Empty, "/g/<id>/ticket": InGame, "/g/<id>/report": ReportPlayer, "/g/<id>/end": EndGame,
     "/g/<id>/combine": Combine, "/g/<id>/cursor": Cursor, "/g/<id>/emote": Emote, "/g/<id>/genie": Genie, "/g/<id>/hint": Hint,
@@ -320,12 +311,11 @@ class GenieStatus(Sent):
 
 
 class ChallengeInfo(Sent):
-    date: str
-    tier: str
+    window: str
     target: Element
-    reference: int | None
-    starters: int
-    done: int | None
+    colour: Literal["green", "yellow", "orange", "red"]
+    closes_in: int                 # seconds until the window ends
+    done: bool
 
 
 class RaceInfo(Sent):
@@ -349,11 +339,6 @@ class Award(Sent):
     title: str
     player: str
     detail: str
-
-
-class HintReward(Sent):
-    earned: int
-    hints: int
 
 
 class UsedBy(Sent):
@@ -434,10 +419,8 @@ class Achievement(Sent):
 
 
 class ChallengeDone(Sent):
-    score: int
-    reference: int | None
     target: Element
-    hint_reward: HintReward | None = None
+    streak: int                    # the account's best run of days with a win
 
 
 class RaceWon(Sent):
@@ -611,7 +594,7 @@ class Saved(Sent):
 REPLIES: dict[str, type[Sent]] = {
     "any refusal": Refusal,
     "GET /games": GameList, "POST /games": Created, "POST /games/resume": Created,
-    "POST /solo/start": Started, "POST /daily/start": Started,
+    "POST /solo/start": Started, "POST /prize/start": Started,
     "POST /g/<id>/join": Joined, "POST /g/<id>/ticket": Ticket, "POST /g/<id>/end": Saved,
     "POST /g/<id>/combine": Combined, "POST /g/<id>/tile/add": Tile, "POST /g/<id>/tile/grab": Nothing,
     "POST /g/<id>/tile/move": Nothing, "POST /g/<id>/tile/drop": Nothing, "POST /g/<id>/tile/remove": Nothing,
@@ -680,7 +663,7 @@ def reference() -> str:
     lines += table("Live events", "Event", EVENTS)
     lines += table("Replies", "Request", REPLIES)
     lines += table("Objects inside them", "Object", shared)
-    lines += ["Replies of the account, daily challenge, race, drafts, icon and operations requests have no model yet.", ""]
+    lines += ["Replies of the account, prize challenge, race, drafts, icon and operations requests have no model yet.", ""]
     return "\n".join(lines)
 
 

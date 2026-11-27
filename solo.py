@@ -21,10 +21,9 @@ from typing import Any, Callable, Iterable
 import records
 from accounts import key_of
 from almanac import STARTING_SIZE, level
-from hints import HINT_REWARD_MIN_STREAK, MAX_HINTS, STARTING_HINTS
+from hints import MAX_HINTS, STARTING_HINTS
 from state import GameError
 
-KEEP_REWARD_KEYS = 120   # daily-challenge rewards remembered per account (so one challenge cannot pay twice)
 DAMAGED = "your solo progress record is damaged: ask the administrator"
 
 
@@ -157,6 +156,23 @@ class SoloStore:
             known.update(new)
             return new
 
+    def award(self, username: str, prizes: Iterable[str]) -> list[str]:
+        """Add Prize Elements to the Almanac, written at once; returns the ones that were new."""
+        key = key_of(username)
+        with self._lock:
+            data = self._load()
+            user = self._user(data, username) or data["users"].setdefault(key, {"complete": False})
+            have = user.get("prizes", {})
+            new = [p for p in dict.fromkeys(prizes) if p not in have]
+            if not new:
+                return []
+            before = self._size(user)
+            user["prizes"] = {**have, **{p: int(self._clock()) for p in new}}
+            self._pay_levels(user, before)
+            self._write(data, user)
+            self._almanacs.pop(key, None)
+            return new
+
     def flush(self) -> bool:
         """Write the finds waiting from shared games. Returns True if it wrote."""
         with self._lock:
@@ -241,7 +257,7 @@ class SoloStore:
     def is_complete(self, username: str) -> bool:
         return self.status(username)["complete"]
 
-    # ---- hints: a balance per account, shared by every solo game and earned in the daily challenge ----------------------------
+    # ---- hints: a balance per account, shared by every solo game; each new Almanac level pays one --------------------------
 
     def hints(self, username: str) -> int:
         """Hints this account has left. An account that never spent or earned one has STARTING_HINTS."""
@@ -257,27 +273,10 @@ class SoloStore:
             user = self._user(data, username) or data["users"].setdefault(key_of(username), {"complete": False})
             left = self.hints(username)
             if left <= 0:
-                raise GameError(429, "you are out of hints: finish a daily challenge on a streak of two days or more to earn another")
+                raise GameError(429, "you are out of hints: each new Almanac level gives you one more")
             user["hints"] = left - 1
             self._write(data, user)
             return left - 1
-
-    def reward_hint(self, username: str, key: str, streak: int) -> int | None:
-        """Pay one hint for finishing the daily challenge `key` (e.g. "2026-11-12:easy") while on a streak of at least
-        HINT_REWARD_MIN_STREAK days. Each key pays once. Returns the new balance if a hint was paid, otherwise None."""
-        if streak < HINT_REWARD_MIN_STREAK:
-            return None
-        with self._lock:
-            data = self._load()
-            user = self._user(data, username) or data["users"].setdefault(key_of(username), {"complete": False})
-            paid = user.get("hint_rewards", [])
-            if key in paid:
-                return None
-            balance = min(MAX_HINTS, self.hints(username) + 1)
-            user["hints"] = balance
-            user["hint_rewards"] = (paid + [key])[-KEEP_REWARD_KEYS:]
-            self._write(data, user)
-            return balance
 
     def wallet(self, username: str) -> "StoreWallet":
         return StoreWallet(self, username)

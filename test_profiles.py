@@ -207,11 +207,15 @@ class SharedGameTests(unittest.TestCase):
 
 
 class ChallengeTests(unittest.TestCase):
-    def test_finishing_a_hard_daily_counts_with_its_streak(self) -> None:
+    def prize(self, colour: str, streak: int) -> tuple[ProfileStore, GameState]:
         store = ProfileStore(None)
-        book = load_recipes(RECIPES)
-        challenge = Challenge("2026-11-07", "steam", 1, lambda name, score: None, "hard", lambda name: 4)
-        game = GameState(book, rng=random.Random(1), challenge=challenge, creator="Dana", profile=lambda n, a, b: store.bump(n, a, b))
+        challenge = Challenge("2026-11-07T00", "steam", colour, 4e9, lambda name: streak)
+        game = GameState(load_recipes(RECIPES), rng=random.Random(1), challenge=challenge, creator="Dana",
+                         profile=lambda n, a, b: store.bump(n, a, b))
+        return store, game
+
+    def test_winning_a_red_prize_counts_with_its_streak(self) -> None:
+        store, game = self.prize("red", 4)
         player = game.join("Dana")
         sub = game.subscribe(player.token)
         assert sub
@@ -222,13 +226,9 @@ class ChallengeTests(unittest.TestCase):
         self.assertEqual(set(store.achievements("Dana")), {"ch_daily", "ch_hard", "ch_streak_3"})
         self.assertEqual({d["id"] for n, d in drain(sub) if n == "achievement"}, {"ch_daily", "ch_hard", "ch_streak_3"})
 
-    def test_an_easy_daily_is_not_a_hard_one(self) -> None:
-        store = ProfileStore(None)
-        challenge = Challenge("2026-11-07", "steam", 1, lambda name, score: None, "easy", lambda name: 1)
-        game = GameState(load_recipes(RECIPES), rng=random.Random(1), challenge=challenge, creator="Dana",
-                         profile=lambda n, a, b: store.bump(n, a, b))
-        player = game.join("Dana")
-        make(game, player.token, "water", "fire")
+    def test_a_green_prize_is_not_a_red_one(self) -> None:
+        store, game = self.prize("green", 1)
+        make(game, game.join("Dana").token, "water", "fire")
         self.assertIsNone(store.counters("Dana").get("daily_hard"))
 
     def test_a_race_finish_counts_once_and_a_win_counts_as_a_win(self) -> None:
@@ -275,7 +275,7 @@ class RegistryAndHttpTests(unittest.TestCase):
         self.assertEqual(len(data["solo"]), len(ACHIEVEMENTS))
         self.assertEqual({a["id"] for a in data["multiplayer"] if a["earned_at"]}, {"mp_together"})
         self.assertTrue(all(a["earned_at"] is None for a in data["challenges"]))
-        summary = erase_account("Ann", accounts=server.accounts, saves=registry.saves, drafts=server.drafts, daily=registry.daily,
+        summary = erase_account("Ann", accounts=server.accounts, saves=registry.saves, drafts=server.drafts, prizes=registry.prizes,
                                 solo=registry.solo, profiles=registry.profiles)
         self.assertEqual(summary.profile, 1)
         self.assertEqual(registry.profiles.counters("Ann"), {})

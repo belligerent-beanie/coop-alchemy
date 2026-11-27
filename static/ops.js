@@ -88,7 +88,7 @@ function renderStatus(s) {
     stat("disabled", s.accounts.disabled),
     stat("logged in now", s.sessions),
     stat(`games (max ${s.games.max})`, s.games.running),
-    stat("daily & race worlds", s.games.private),
+    stat("prize & race worlds", s.games.private),
     stat("players in games", s.games.players),
     stat("logins since start", since.logins || 0),
     stat("failed logins", since.login_failures || 0),

@@ -12,6 +12,7 @@ from games import GameRegistry
 from ops import deploy
 from pool import load_pool
 from recipes import load_recipes
+from server import default_pool
 
 ROOT = Path(__file__).resolve().parent
 
@@ -36,6 +37,13 @@ class StartTests(unittest.TestCase):
                                                       "made_by": [["water", "fire"]], "emoji": "c"}]}), encoding="utf-8")
             registry = GameRegistry(book, pool=load_pool(path, book))
         self.assertEqual(list(registry.pool), ["clay"])
+
+
+class DefaultTests(unittest.TestCase):
+    def test_only_the_private_book_gets_the_private_pool_by_default(self) -> None:
+        self.assertEqual(default_pool("/data/recipes.json", None), Path("/data/challenge_pool.json"))
+        self.assertIsNone(default_pool(str(ROOT / "test_recipes.json"), None))
+        self.assertEqual(default_pool(str(ROOT / "test_recipes.json"), "mine.json"), Path("mine.json"))
 
 
 class PrivacyTests(unittest.TestCase):

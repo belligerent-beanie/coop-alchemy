@@ -110,6 +110,14 @@ class LiveGame(Game):
     players: list[str] = Field(default_factory=list)
 
 
+# ---- prizes.json ----------------------------------------------------------------------------------------------------------
+
+class PrizePlayer(Stored):
+    name: Name
+    days: list[str] = Field(default_factory=list)          # days on which a prize was won (streaks)
+    won: dict[str, float] = Field(default_factory=dict)    # window -> unix time its prize was won
+
+
 # ---- drafts.json ----------------------------------------------------------------------------------------------------------
 
 class DraftRecipe(Stored):

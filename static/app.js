@@ -104,7 +104,7 @@ class LatestSender {
 
 // Sharing my own pointer. The page only records where the pointer is; a timer sends the newest position at most 20
 // times a second, skips a tick while the previous send is still on its way, never repeats a position, and sends nothing
-// at all while I am alone in the room (daily challenges and races), since there is nobody to show it to.
+// at all while I am alone in the room (prize challenges and races), since there is nobody to show it to.
 const CURSOR_TICK_MS = 50;
 let wantedCursor = null;   // the position to share next ({x, y}, or {x: null, y: null} to hide); null = nothing new
 let lastSentCursor = null;
@@ -227,15 +227,10 @@ function upsertElement(raw) {
 
 let race = null;        // {id, goal, goal_count, target} when this game is a racer's world
 let raceTimer = null;
-let challenge = null;   // {date, target, reference, starters, done} when this game is a daily challenge attempt
+let challenge = null;   // {window, target, colour, closes_in, done} when this game is a prize run
+let challengeCloses = 0;   // when its window closes, in this page's clock
 
 function updateCounter() {
-  if (challenge) {
-    const unlocked = elements.size - challenge.starters;
-    $("count").textContent = `Unlocked ${unlocked}`;
-    $("challenge-count").textContent = `${unlocked} unlocked so far`;
-    return;
-  }
   $("count").textContent = `Found ${elements.size} / ${total}`;
 }
 
@@ -281,20 +276,27 @@ function setChallenge(c) {
   challenge = c;
   $("challenge").hidden = !c;
   if (!c) return;
-  $("count").title = "Elements you have unlocked, not counting the starting ones";
-  const info = TIER_INFO[c.tier] || TIER_INFO.medium;
-  $("challenge-tier").textContent = `${info.icon} ${info.label}`;
+  challengeCloses = Date.now() + c.closes_in * 1000;
   $("challenge-target").textContent = `${c.target.emoji} ${c.target.label}`.trim();
-  $("challenge-ref").textContent = c.reference ? `(a good route unlocks ${c.reference})` : "";
-  $("invite").hidden = true;   // a private attempt: nobody else can join it
-  $("hints").hidden = true;    // no hints in the challenge (the server refuses them too)
+  $("challenge-face").replaceChildren(difficultyFace(c.colour));
+  paintChallengeTime();
+  $("invite").hidden = true;   // a private run: nobody else can join it
+  $("hints").hidden = true;    // no hints in a prize challenge (the server refuses them too)
   $("end").textContent = "Leave";
-  $("end-title").textContent = "Leave this attempt?";
-  $("end-text").textContent = "Attempts are not saved. You can start a new one from the home page.";
+  $("end-title").textContent = "Leave this prize?";
+  $("end-text").textContent = "What you have found stays in your Almanac. You can come back from the home page while the window is open.";
   $("end-save").hidden = true;
   $("end-nosave").textContent = "Leave";
   $("end-cancel").textContent = "Keep trying";
 }
+
+function paintChallengeTime() {
+  if (!challenge) return;
+  const left = Math.round((challengeCloses - Date.now()) / 1000);
+  $("challenge-count").textContent = challenge.done ? "won ✓" : left > 0 ? `closes in ${timeLeft(left)}` : "closed";
+}
+
+setInterval(paintChallengeTime, 30000);
 
 /** A solo game: private, saved after every discovery, so there is nothing to invite or to save. */
 let solo = false;
@@ -310,52 +312,14 @@ function setSolo(on) {
   $("end-cancel").textContent = "Stay";
 }
 
-let shareStreak = 0;   // the player's streak, for the "Copy result" text
-
-function showChallengeDone(score, reference, hintReward) {
+function showChallengeDone(streak) {
   const target = challenge.target;
-  const beat = reference ? (score < reference ? " That beats the reference route!"
-    : score === reference ? " That matches the reference route." : ` The reference route unlocks ${reference}.`) : "";
-  $("challenge-done-text").textContent =
-    `You found ${`${target.emoji} ${target.label}`.trim()} after unlocking ${score} element${score === 1 ? "" : "s"}.${beat}`;
-  const reward = $("challenge-done-hint");
-  reward.hidden = !hintReward;
-  if (hintReward) reward.textContent = `💡 Streak bonus: +1 hint for Solo (you now have ${hintReward.hints}).`;
-  challenge.done = score;
-  $("challenge-count").textContent = `found it with ${score} unlocked`;
+  const run = streak > 1 ? ` That makes ${streak} days in a row.` : "";
+  $("challenge-done-text").textContent = `${`${target.emoji} ${target.label}`.trim()} is now a Prize Element in your Almanac.${run}`;
+  challenge.done = true;
+  paintChallengeTime();
   if (!$("challenge-done").open) $("challenge-done").showModal();
-  void showAttemptsLeft();
 }
-
-/** Shows on the "Try again" button how many attempts are left in this tier today (none: it is disabled). */
-async function showAttemptsLeft() {
-  try {
-    const d = await Auth.fetch("/daily");
-    const mine = d.tiers.find((t) => t.tier === challenge.tier);
-    const left = d.attempts_max - (mine ? mine.attempts_used : 0);
-    shareStreak = d.streak.current;
-    $("challenge-again").disabled = left <= 0;
-    $("challenge-again").textContent = left > 0 ? `Try again (${left} left)` : "No attempts left in this tier";
-  } catch (_) { /* the button still works; the server refuses it if none are left */ }
-}
-
-$("challenge-again").addEventListener("click", async () => {
-  $("challenge-again").disabled = true;
-  try {
-    const data = await Auth.fetch("/daily/start", { tier: challenge.tier, fresh: true });
-    location.href = data.url;
-  } catch (err) {
-    $("challenge-done-error").textContent = err.message;
-    $("challenge-again").disabled = false;
-  }
-});
-
-$("challenge-copy").addEventListener("click", async () => {
-  const line = resultLine(challenge.tier, challenge.done, challenge.reference);
-  const ok = await copyText(shareText(challenge.date, [line], shareStreak));
-  $("challenge-done-error").textContent = ok ? "" : "Could not copy. Select the result and copy it by hand.";
-  $("challenge-copy").textContent = ok ? "Copied!" : "Copy result";
-});
 
 $("filter").addEventListener("input", () => {
   for (const node of itemEls.values()) node.hidden = !matchesFilter(node);
@@ -1400,7 +1364,7 @@ function paintHintsLeft() {
   if (hintsLeft !== null) {
     note.textContent = hintsLeft > 0
       ? `You have ${hintsLeft} hint${hintsLeft === 1 ? "" : "s"} left. A hint that finds nothing is free.`
-      : "You are out of hints. Finish a daily challenge on a streak of 2 or more days to earn another.";
+      : "You are out of hints. Each new Almanac level gives you one more.";
   }
   $("hints").querySelectorAll("button[data-hint], #hint-find button").forEach((b) => { b.disabled = hintsLeft === 0; });
 }
@@ -1604,7 +1568,7 @@ const handlers = {
     setPlayers(s.players);
     s.tiles.forEach((t) => addTile(t));
     updateCounter();
-    if (challenge && challenge.done !== null) showChallengeDone(challenge.done, challenge.reference);
+    if (challenge && challenge.done) showChallengeDone(0);
     if (typeof refreshJournal === "function") refreshJournal();
   },
 
@@ -1696,7 +1660,7 @@ const handlers = {
   },
 
   challenge_done(d) {
-    if (challenge) showChallengeDone(d.score, d.reference, d.hint_reward);
+    if (challenge) showChallengeDone(d.streak);
   },
 
   tiles_cleared(d) {
@@ -1892,7 +1856,7 @@ $("cat").addEventListener("click", () => {
     me.name = name;
     showApp();
     void connect();
-  } else if (["race-", "solo-", "daily-"].some((prefix) => GAME_ID.startsWith(prefix))) {
+  } else if (["race-", "solo-", "prize-"].some((prefix) => GAME_ID.startsWith(prefix))) {
     // A racer's, solo player's or challenger's world is theirs alone and already open: no "Join" step.
     void loaded.then(() => $("join-form").requestSubmit());
   }

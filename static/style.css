@@ -805,11 +805,10 @@ button.collection-tile:hover { border-color: var(--accent); }
 /* ---- daily challenge ---- */
 
 .daily-target { font-size: 1.15rem; }
-.daily-board-title { margin: 12px 0 4px; font-size: 0.95rem; }
-.daily-board { margin: 0; padding-left: 1.4rem; line-height: 1.7; }
-.daily-board .me { font-weight: 600; }
 .challenge-bar { padding: 6px 14px; background: var(--accent); color: #fff; font-size: 0.95rem; }
 .challenge-bar .muted, #challenge .muted, #race .muted { color: #fff; opacity: 0.9; }   /* the id selectors beat a grey .muted set elsewhere, which was nearly invisible on the orange bar */
+.daily-board { margin: 0; padding-left: 1.4rem; line-height: 1.7; }   /* the race pages' list */
+.daily-board .me { font-weight: 600; }
 #challenge-done { max-width: 26rem; }
 
 /* ---- daily challenge, tiers ---- */
@@ -818,8 +817,15 @@ button.collection-tile:hover { border-color: var(--accent); }
 .tier { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--tile); }
 .tier-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .tier-target { font-size: 1.05rem; }
+.mood { display: inline-flex; align-items: center; gap: 4px; font-size: 0.85rem; font-weight: 600; }
+.mood svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.mood-green { color: #2e9e44; }
+.mood-yellow { color: #b08900; }
+.mood-orange { color: #e0701a; }
+.mood-red { color: #d33a3a; }
+.challenge-bar .mood { color: #fff; vertical-align: middle; }
 .tier p { margin: 4px 0; }
-.tier-board summary, #daily-history summary, .hist-route summary { cursor: pointer; color: var(--muted); }
+.tier-board summary, #prize-history summary, .hist-route summary { cursor: pointer; color: var(--muted); }
 .route h4 { margin: 8px 0 2px; font-size: 0.9rem; }
 .route ol, .hist-route ol { margin: 2px 0 0; padding-left: 1.4rem; line-height: 1.6; }
 .daily-sub { margin: 16px 0 4px; font-size: 0.95rem; }

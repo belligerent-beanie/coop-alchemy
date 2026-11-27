@@ -10,7 +10,7 @@ if (!Auth.loggedIn()) Auth.toLogin();
 const GUIDES = [
   {
     name: "hints", title: "💡 Hints", who: "Everyone",
-    about: "The three kinds of hint in your solo game, what a hint costs, and how to earn more with daily-challenge streaks.",
+    about: "The three kinds of hint in your solo game, what a hint costs, and how each new Almanac level earns another.",
     where: "Opens in your solo game.",
     seenKey: () => `alchemy-hint-guide:${Auth.user().toLowerCase()}`, seenValue: "1",
     show: () => true,

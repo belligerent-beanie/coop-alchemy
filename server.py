@@ -20,7 +20,7 @@ HTTP API
     GET  /lan                                -> {"base"}   the address other players use (for invite links)
     GET  /games                         -> {"games": [...], "max_games"}   (a game has "recent": true if the
                                            caller left it within the last 30 minutes and it is still running;
-                                           the caller's own daily attempt is listed with "private": true)
+                                           the caller's own prize run is listed with "private": true)
     POST /games         {"name"}        -> {"id", "name", "url"}      (409 if 3 games are running)
     GET  /saved                         -> {"games": [...]}  saved games this account played in
     GET  /solo                          -> {"found", "total", "complete", "may_create", "achievements"}   the caller's solo
@@ -57,15 +57,11 @@ HTTP API
     POST /patches/set   {"name", "state"} -> {"patches": [...]}   switch a patch to off, preview or on (administrators and designers)
     POST /solo/start                    -> {"id", "url"}   the caller's private solo game: the one running, or a new one
                                            that carries on from what they found before (saved after every discovery)
-    GET  /daily                         -> today's three challenges (easy, medium, hard) with the caller's results,
-                                           their streak and the weekly board   (see daily.py)
-    GET  /daily/history                 -> {"days": [...]}   the latest days: targets, the caller's best, the winner
-    POST /daily/start   {"tier", "fresh"?} -> {"id", "url"}   the caller's attempt at today's challenge in that tier:
-                                           the one in progress (free), or a new one that uses up one of the 3
-                                           attempts a day in that tier (always a new one with "fresh": true; 409
-                                           when none are left)
-    POST /daily/reveal  {"tier"}        -> {"tier", "route"}   gives up the rest of today's attempts in that tier
-                                           and shows the reference route
+    GET  /prize                         -> this window's prize: {"available", "unlocked", "almanac_size", "needed", "streak",
+                                           "window", "closes_in"}, and once unlocked "target", "colour", "won", "running"
+    GET  /prize/history                 -> {"windows": [...]}   closed windows: the prize, whether you won it, a way to make it
+    POST /prize/start   {}              -> {"id", "url"}   your run at the prize: the one in progress, or a new one from your
+                                           Almanac without the target (403 below 100 elements)
     GET  /races                         -> {"races": [open lobbies], "mine": id or null, "max_races"}
     POST /races         {"goal"}        -> a new race room (goal "target": first to discover a named element;
                                            goal "count": first to have 100 elements); the caller is its host
@@ -138,7 +134,6 @@ from breach import BreachChecker
 from captcha import ORIGIN as TURNSTILE_ORIGIN
 from captcha import Turnstile
 from cast import CAST
-from daily import DailyStore
 from drafts import DraftStore
 from emotes import emote_list
 from erasure import erase_account
@@ -154,6 +149,7 @@ from namefilter import NameFilter
 from patches import PatchError, PatchStore
 from pictures import PictureIndex, slugify
 from pool import PoolError, load_pool
+from prizes import PrizeStore
 from profiles import ProfileStore, profile_loop
 from ratelimit import ACTION_BURST, ACTION_RATE, MOTION_BURST, MOTION_RATE, TokenBuckets
 from recipes import RecipeError, load_recipes
@@ -219,6 +215,14 @@ def run_action(state: GameState, path: str, token: str, body: dict[str, Any]) ->
 
 log = logging.getLogger("alchemy.auth")
 SLOW_REQUEST_SECONDS = 1.0   # a request slower than this is logged as a warning, whatever it was
+
+
+def default_pool(recipes: str, named: str | None) -> Path | None:
+    """The pool file to load. The private pool belongs to the private book: a made-up recipe file gets none unless one is named."""
+    if named:
+        return Path(named)
+    book = Path(recipes)
+    return book.with_name("challenge_pool.json") if book.name == "recipes.json" else None
 
 
 def log_safe(value: object, limit: int = 40) -> str:
@@ -741,10 +745,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/emotes":
                 self._user()
                 self._json(200, {"emotes": emote_list()})
-            elif path == "/daily":
-                self._json(200, self.server.registry.daily_status(self._user()))
-            elif path == "/daily/history":
-                self._json(200, self.server.registry.daily_history(self._user()))
+            elif path == "/prize":
+                self._json(200, self.server.registry.prize_status(self._user()))
+            elif path == "/prize/history":
+                self._json(200, self.server.registry.prize_history(self._user()))
             elif path == "/races":
                 self._json(200, self.server.registry.list_races(self._user()))
             elif path.startswith("/races/"):
@@ -834,13 +838,10 @@ class Handler(BaseHTTPRequestHandler):
                 game = self.server.registry.start_solo(self._user())
                 self._json(200, {"id": game.slug, "url": f"/g/{game.slug}"})
                 return
-            if path == "/daily/start":
-                body = self._read_json()
-                game = self.server.registry.start_daily(self._user(), body.get("tier"), body.get("fresh") is True)
+            if path == "/prize/start":
+                self._read_json()
+                game = self.server.registry.start_prize(self._user())
                 self._json(200, {"id": game.slug, "url": f"/g/{game.slug}"})
-                return
-            if path == "/daily/reveal":
-                self._json(200, self.server.registry.reveal_daily(self._user(), self._read_json().get("tier")))
                 return
             if path == "/races":
                 body = self._read_json()
@@ -909,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
             if game is None:
                 raise GameError(404, "that game does not exist (it may have ended)")
             if rest == "/join":
-                if not game.private:   # solo, daily and race worlds are not shared games
+                if not game.private:   # solo, prize and race worlds are not shared games
                     self._require_multiplayer(username)
                 player = game.join(username)
                 self._json(200, {"token": player.token, "pid": player.pid, "name": player.name})
@@ -1165,7 +1166,7 @@ class Handler(BaseHTTPRequestHandler):
             return {"temporary_password": temporary}
         registry = server.registry
         summary = erase_account(username, accounts=accounts, saves=registry.saves, drafts=server.drafts,
-                                daily=registry.daily, invites=server.invites, reports=server.reports,
+                                prizes=registry.prizes, invites=server.invites, reports=server.reports,
                                 solo=registry.solo, profiles=registry.profiles, icons=server.icons)
         server.bump("accounts_deleted")
         registry.evict_account(username)
@@ -1196,7 +1197,7 @@ class Handler(BaseHTTPRequestHandler):
             raise
         registry = self.server.registry
         summary = erase_account(username, accounts=accounts, saves=registry.saves, drafts=self.server.drafts,
-                                daily=registry.daily, invites=self.server.invites, reports=self.server.reports,
+                                prizes=registry.prizes, invites=self.server.invites, reports=self.server.reports,
                                 solo=registry.solo, profiles=registry.profiles, icons=self.server.icons)
         self.server.bump("accounts_deleted")
         registry.evict_account(username)
@@ -1314,11 +1315,11 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.registry.multiplayer_status(username, self.server.accounts.is_admin(username))
 
     def _require_multiplayer(self, username: str) -> None:
-        """403 until the account has unlocked shared games (10 achievements; see achievements.py)."""
+        """403 until the account has unlocked shared games (its Almanac size; see achievements.py)."""
         status = self._multiplayer(username)
         if not status["unlocked"]:
-            raise GameError(403, f"Multiplayer unlocks after {status['needed']} achievements: you have {status['earned']}. "
-                                 "Play Solo and the daily challenge to earn them.")
+            raise GameError(403, f"Multiplayer unlocks at {status['needed']} elements in your Almanac: you have {status['earned']}. "
+                                 "Play Solo to find more.")
 
     def _game_list(self) -> dict[str, Any]:
         registry = self.server.registry
@@ -1638,8 +1639,9 @@ def main() -> int:
     parser.add_argument("--host", default="0.0.0.0")  # noqa: S104  (listens on every interface on purpose: a tunnel/proxy fronts it)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--recipes", default=str(BASE_DIR / "recipes.json"))
-    parser.add_argument("--pool-file", default=str(BASE_DIR / "challenge_pool.json"),
-                        help="the private pool of challenge prizes (default: ./challenge_pool.json; without the file there are no prizes)")
+    parser.add_argument("--pool-file",
+                        help="the private pool of challenge prizes (default: challenge_pool.json next to a recipe file called "
+                             "recipes.json; without the file there are no prizes)")
     parser.add_argument("--elements-dir", default=str(BASE_DIR / "static" / "elements"),
                         help="where the element pictures are kept, one <name>.png each (default: static/elements); like the recipe file, "
                              "they are not part of the git repository")
@@ -1695,8 +1697,11 @@ def main() -> int:
                         help="where each account's solo-mode progress is kept (default: ./solo.json)")
     parser.add_argument("--profile-file", default=str(BASE_DIR / "profiles.json"),
                         help="where each account's achievement counters are kept (default: ./profiles.json)")
+    parser.add_argument("--prizes-file", default=str(BASE_DIR / "prizes.json"),
+                        help="where each window's prize, wins and streaks are kept (default: ./prizes.json)")
     parser.add_argument("--daily-file", default=str(BASE_DIR / "daily.json"),
-                        help="where the daily challenge's targets and scores are kept (default: ./daily.json)")
+                        help="the earlier daily challenge's file: streaks are carried over from it once, and deleted accounts "
+                             "are removed from it (default: ./daily.json)")
     parser.add_argument("--snapshot-file", default=str(BASE_DIR / "reload_snapshot.json"),
                         help="where running games are parked during a reload (default: ./reload_snapshot.json)")
     parser.add_argument("--pid-file", default=str(BASE_DIR / "alchemy.pid"),
@@ -1716,9 +1721,9 @@ def main() -> int:
     parser.add_argument("--max-games-per-account", type=int, default=1,
                         help="running games one account may have started at once (default 1; 0 for no limit)")
     parser.add_argument("--max-games", type=int, default=MAX_GAMES,
-                        help=f"how many games may run at once (default {MAX_GAMES}); daily challenges and races do not count")
+                        help=f"how many games may run at once (default {MAX_GAMES}); prize challenges and races do not count")
     parser.add_argument("--multiplayer-unlock", type=int, default=MULTIPLAYER_UNLOCK_AT,
-                        help=f"achievements an account needs before it can create or join shared games; 0 opens them to everyone (default {MULTIPLAYER_UNLOCK_AT})")
+                        help=f"Almanac size an account needs before it can create or join shared games; 0 opens them to everyone (default {MULTIPLAYER_UNLOCK_AT})")
     parser.add_argument("--no-breach-check", action="store_true",
                         help="do not ask haveibeenpwned.com whether a password is known from a data breach (only 5 characters of its hash are ever sent)")
     parser.add_argument("--max-connections-per-address", type=int, default=MAX_CONNECTIONS_PER_PEER,
@@ -1745,7 +1750,8 @@ def main() -> int:
 
     try:
         # Like the recipe book, the prize pool is private and written by hand: a broken one stops the start; without one there are no prizes.
-        pool = load_pool(args.pool_file, book) if Path(args.pool_file).is_file() else {}
+        pool_file = default_pool(args.recipes, args.pool_file)
+        pool = load_pool(pool_file, book) if pool_file is not None and pool_file.is_file() else {}
     except PoolError as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -1755,7 +1761,7 @@ def main() -> int:
                             visitors=VisitorPolicy(enabled=args.mr_alchemy == "on", chance=min(1.0, max(0.0, args.mr_alchemy_chance)),
                                                    min_seconds=max(0.0, args.mr_alchemy_min) * 60,
                                                    max_seconds=max(0.0, args.mr_alchemy_max) * 60),
-                            daily=DailyStore(args.daily_file, book), solo=SoloStore(args.solo_file),
+                            prizes=PrizeStore(args.prizes_file, pool, legacy_daily=args.daily_file), solo=SoloStore(args.solo_file),
                             profiles=ProfileStore(args.profile_file),
                             max_per_account=max(0, args.max_games_per_account))
     accounts = AccountStore(args.accounts_file, max_accounts=account_limit(args.max_accounts))
@@ -1954,7 +1960,7 @@ def erase_inactive(server: AlchemyServer, username: str, idle_seconds: float) ->
     AccountActive if its owner has come back since (nothing is deleted)."""
     registry = server.registry
     erase_account(username, accounts=server.accounts, saves=registry.saves, drafts=server.drafts,
-                  daily=registry.daily, invites=server.invites, reports=server.reports,
+                  prizes=registry.prizes, invites=server.invites, reports=server.reports,
                   solo=registry.solo, profiles=registry.profiles, icons=server.icons, idle_seconds=idle_seconds)
     server.bump("accounts_purged")
     registry.evict_account(username)

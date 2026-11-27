@@ -34,7 +34,7 @@ class RequestTests(unittest.TestCase):
         self.assertIn("did not come through", error.message)
         self.assertEqual(error.details, [{"field": "x", "problem": "must be a number"}, {"field": "y", "problem": "must be a number"}])
         self.assertIn("your password", self.refused("/login", {"username": "ann", "password": 12345}).message)
-        self.assertEqual(self.refused("/daily/start", {"tier": "easy", "fresh": "yes"}).message, api.FALLBACK)
+        self.assertEqual(self.refused("/ops/bots/host", {"on": "yes"}).message, api.FALLBACK)
 
     def test_nothing_sent_is_repeated_back(self) -> None:
         error = self.refused("/register", {"username": "ann", "password": ["hunter2-secret"]})
@@ -115,7 +115,7 @@ class EventTests(unittest.TestCase):
         for kind, target in (("can_make", None), ("try", None), ("find", "steam")):
             self.check("hint", solo.hint(player.token, kind, target))
         self.drain(sub, seen)
-        challenge = GameState(book, creator="ann", challenge=Challenge("2026-11-27", "steam", 1, tier="easy"))
+        challenge = GameState(book, creator="ann", challenge=Challenge("2026-11-27T00", "steam", "green", 4e9))
         player = challenge.join("ann")
         sub = challenge.subscribe(player.token)
         a = challenge.add_tile(player.token, "fire", 0.2, 0.2)

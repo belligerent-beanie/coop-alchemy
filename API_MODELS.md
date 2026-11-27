@@ -20,8 +20,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `/games` | `name` text or null |
 | `/games/resume` | `id` text or null |
 | `/solo/start` | (none) |
-| `/daily/start` | `tier` text or null, `fresh` true/false or null |
-| `/daily/reveal` | `tier` text or null |
+| `/prize/start` | (none) |
 | `/races` | `goal` text or null |
 | `/races/<id>/join` | (none) |
 | `/races/<id>/leave` | (none) |
@@ -80,7 +79,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `tiles_cleared` | `pid` text, `name` text |
 | `discovered` | `id` text, `label` text, `emoji` text, `credit` text or null, `pic` text or null, `by` text or null, `rarity` "common" / "uncommon" / "rare" / "epic" or null, `pid` text or null, `found` whole number, `total` whole number, `unlocked` whole number or null |
 | `achievement` | `id` text, `icon` text, `title` text, `description` text |
-| `challenge_done` | `score` whole number, `reference` whole number or null, `target` Element, `hint_reward` HintReward or null |
+| `challenge_done` | `target` Element, `streak` whole number |
 | `race_won` | `name` text |
 | `genie` | `status` GenieStatus, `used_by` UsedBy or null |
 | `visitor` | `name` text, `elements` list of Element, `found` whole number, `total` whole number, `before` whole number |
@@ -97,7 +96,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `POST /games` | `id` text, `url` text, `name` text |
 | `POST /games/resume` | `id` text, `url` text, `name` text |
 | `POST /solo/start` | `id` text, `url` text |
-| `POST /daily/start` | `id` text, `url` text |
+| `POST /prize/start` | `id` text, `url` text |
 | `POST /g/<id>/join` | `token` text, `pid` text, `name` text |
 | `POST /g/<id>/ticket` | `ticket` text |
 | `POST /g/<id>/end` | `saved` true/false |
@@ -118,14 +117,13 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 
 | Object | Fields |
 |---|---|
-| `ChallengeInfo` | `date` text, `tier` text, `target` Element, `reference` whole number or null, `starters` whole number, `done` whole number or null |
+| `ChallengeInfo` | `window` text, `target` Element, `colour` "green" / "yellow" / "orange" / "red", `closes_in` whole number, `done` true/false |
 | `Element` | `id` text, `label` text, `emoji` text, `credit` text or null, `pic` text or null, `by` text or null, `rarity` "common" / "uncommon" / "rare" / "epic" or null |
 | `RaceInfo` | `id` text, `goal` text, `goal_count` whole number, `target` Element or null |
 | `GameInfo` | `id` text, `name` text, `creator` text, `solo` true/false, `hints_left` whole number or null |
 | `GenieStatus` | `available` true/false, `element` text or null, `unlocked` true/false or null, `left` whole number or null, `total` whole number or null, `next_in` whole number or null |
 | `Seat` | `pid` text, `name` text, `color` text, `level` whole number or null |
 | `Tile` | `id` text, `element` text, `x` number, `y` number, `held_by` text or null |
-| `HintReward` | `earned` whole number, `hints` whole number |
 | `UsedBy` | `name` text, `element` Element |
 | `Award` | `id` text, `icon` text, `title` text, `player` text, `detail` text |
 | `Problem` | `field` text, `problem` text |
@@ -136,4 +134,4 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `Progress` | `found` whole number, `total` whole number, `locked` whole number, `categories` list of CategoryCount |
 | `CategoryCount` | `name` text, `found` whole number, `total` whole number |
 
-Replies of the account, daily challenge, race, drafts, icon and operations requests have no model yet.
+Replies of the account, prize challenge, race, drafts, icon and operations requests have no model yet.

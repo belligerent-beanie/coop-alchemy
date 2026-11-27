@@ -170,7 +170,7 @@ class GamesPerAccountTests(unittest.TestCase):
         player = game.join("Ann")
         registry.end("one", player.token, False)
         registry.create("again", "Ann")
-        registry.start_daily("Bob", "easy", False)  # a daily attempt is private
+        registry.start_solo("Bob")  # a solo game is private
         registry.create("bobs", "Bob")
 
     def test_zero_means_no_limit_and_games_without_a_creator_are_not_limited(self) -> None:
@@ -348,13 +348,13 @@ class SafetyOverHttpTests(unittest.TestCase):
     def test_erasure_without_a_report_store_still_works(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             from accounts import AccountStore
-            from daily import DailyStore
             from drafts import DraftStore
+            from prizes import PrizeStore
             from saves import SaveStore
             accounts = AccountStore(Path(tmp) / "a.json", iterations=1000)
             accounts.register("Someone", "a-long-enough-pass")
             summary = erase_account("Someone", accounts=accounts, saves=SaveStore(None), drafts=DraftStore(None),
-                                    daily=DailyStore(None, load_recipes(RECIPES)))
+                                    prizes=PrizeStore(None))
             self.assertEqual(summary.reports, 0)
 
 
