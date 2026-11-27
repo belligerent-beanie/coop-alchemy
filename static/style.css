@@ -842,6 +842,8 @@ button.collection-tile:hover { border-color: var(--accent); }
 .pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .pick-row select { min-width: 0; max-width: 100%; }
 .race-bar { background: #2d6a4f; }
+.offline-bar { padding: 8px 14px; background: #b3261e; color: #fff; font-weight: 600; }
+.paused #workspace, .paused #items { pointer-events: none; opacity: 0.55; }
 .race-bar .link { color: inherit; margin-left: 10px; text-decoration: underline; }
 .race-count { font-size: 4rem; font-weight: 700; text-align: center; margin: 12px 0; }
 

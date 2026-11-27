@@ -120,7 +120,7 @@ from collections import Counter
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import alchemylog
@@ -157,7 +157,7 @@ from recipes import RecipeError, load_recipes
 from reports import REASONS, ReportStore, clean_note
 from saves import SaveStore
 from solo import SoloStore
-from state import GameError, GameState
+from state import GameError, GameState, heartbeat, stamp
 from throttle import Throttle, TicketStore, client_ip, parse_networks, throttle_key
 from visitor import VisitorPolicy, is_reserved
 
@@ -165,7 +165,9 @@ BASE_DIR = Path(__file__).resolve().parent
 MAX_BODY = 4096
 MAX_ICON_BODY = 800_000   # an icon design with its pixel layers and PNG (iconstore.py bounds each part); /icons/save only
 MAX_DRAIN = 65536  # an unread request body up to this size is read and thrown away before the connection closes
-KEEPALIVE_SECONDS = 3  # a closed browser is noticed on the second failed write, so about 6 s
+KEEPALIVE_SECONDS = 3  # a heartbeat this often: a closed browser is noticed on the second failed write, a silent one by the page
+ACTION_MAX_AGE_MS = 10_000   # an action older than this is not carried out: it was stuck behind a broken connection
+TOO_LATE = "that arrived too late (your connection was interrupted), so nothing was changed"
 SESSION_COOKIE = "alchemy_session"   # HttpOnly, so scripts on the page cannot read it; also accepted: an X-Session header (API clients)
 MAX_CONNECTIONS_PER_PEER = 60   # open connections from one directly connected address (not a trusted proxy, which carries everybody)
 MAX_STREAMS_PER_CLIENT = 12     # open event streams for one client address, found through the proxy headers (several players may share one)
@@ -217,6 +219,13 @@ def run_action(state: GameState, path: str, token: str, body: dict[str, Any]) ->
 
 log = logging.getLogger("alchemy.auth")
 SLOW_REQUEST_SECONDS = 1.0   # a request slower than this is logged as a warning, whatever it was
+
+
+def too_late(body: Mapping[str, Any]) -> bool:
+    """True if the page stamped this action (`sent`, in the server's own time) more than ACTION_MAX_AGE_MS ago. A request
+    without a stamp (an older page, a bot) is never late."""
+    sent = body.get("sent")
+    return isinstance(sent, (int, float)) and not isinstance(sent, bool) and stamp() - sent > ACTION_MAX_AGE_MS
 
 
 def default_pool(recipes: str, named: str | None) -> Path | None:
@@ -925,6 +934,8 @@ class Handler(BaseHTTPRequestHandler):
                 save = body.get("save")
                 if not isinstance(save, bool):
                     raise GameError(400, "say whether to save the game")
+                if too_late(body):
+                    raise GameError(409, TOO_LATE)
                 ending = self.server.registry.get(match.group(1))
                 if ending is not None:
                     self._check_account(ending, ending.authorize(body.get("player")))
@@ -943,6 +954,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(token, str):
                     raise GameError(400, "missing player token")
                 self._check_account(game, game.authorize(token))
+                if rest != "/journal" and too_late(body):   # reading the journal late does no harm
+                    if rest == "/cursor":
+                        self._json(200, {})
+                        return
+                    raise GameError(409, TOO_LATE)
                 limit = self.server.motion_limit if rest in ("/cursor", "/tile/move") else self.server.action_limit
                 if not limit.allow(token):
                     self.server.bump("actions_limited")
@@ -1652,11 +1668,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")  # no Content-Length: the stream ends when the connection does
             self.end_headers()
             self.wfile.write(b"retry: 3000\n\n")
+            beat_at = time.monotonic()
             while not sub.dead:
                 try:
                     message = sub.messages.get(timeout=KEEPALIVE_SECONDS)
                 except queue.Empty:
-                    message = ": keepalive\n\n"
+                    message = ""   # nothing to say but the heartbeat
                 if message is None:  # the game was ended; the "ended" event has already gone out
                     break
                 batch = [message]
@@ -1672,6 +1689,10 @@ class Handler(BaseHTTPRequestHandler):
                         ended = True
                         break
                     batch.append(more)
+                # in a busy room too: the page also reads the server's time from it
+                if not ended and (not message or time.monotonic() - beat_at >= KEEPALIVE_SECONDS):
+                    batch.append(heartbeat())
+                    beat_at = time.monotonic()
                 self.wfile.write("".join(coalesce_cursors(batch)).encode("utf-8"))
                 self.wfile.flush()
                 if ended:

@@ -19,6 +19,10 @@ this file in the same commit (and add a line to the [change log](#change-log)).
   server restarts (a hot reload keeps them).
 - **Game requests.** Joining a game returns a *player token*. Every POST under `/g/<id>` except `/join` carries
   `{"player": "<token>"}` in the body. A player token is not a login: it works only for that game.
+- **Late actions.** A game request may carry `"sent"`: the server's time in milliseconds (from `snapshot` or `ping`, plus the
+  time passed since) when the page sent it. An action more than 10 s old by then is not carried out: `409`, or an empty `200`
+  for a cursor update. `/journal` is always answered. Without `sent` nothing changes. It stops a move that was stuck behind a
+  broken connection from happening long afterwards.
 - **Same origin.** A browser POST whose `Origin` header does not match the `Host` header is refused with `403`.
 - **Connections.** HTTP/1.1 keep-alive; an idle connection is closed after 30 seconds. Responses have `Cache-Control: no-store`
   (JSON) or `no-cache` (files) and carry a Content-Security-Policy, `X-Content-Type-Options`, `X-Frame-Options` and
@@ -153,14 +157,17 @@ Every request below carries `{"player": "<token>"}` except `/join` (which needs 
 ### Events
 
 `GET /g/<id>/events?ticket=...` is a `text/event-stream` (`event: <name>` and `data: <json>` lines). The first event is always
-`snapshot`; `: keepalive` comments follow every 3 seconds of silence; after `ended` the server closes the stream. Events caused
+`snapshot`; a `ping` follows every 3 seconds, busy or quiet, so a page that hears nothing for about 9 seconds can treat the
+connection as gone and open a new one; if its new `snapshot` shows a tile in the player's own hand, it should drop it, so
+others can move it. After `ended` the server closes the stream. Events caused
 by a player are not sent back to that player (except the snapshot). The server waits 30 ms after a `cursor` event and sends
 what is queued together, keeping only each player's newest `cursor` event (hiding is a `cursor` event with null `x` and `y`).
 A ticket works once, so after a dropped connection a page asks for a fresh ticket and reconnects (it gets a new `snapshot`).
 
 | Event | Payload |
 |---|---|
-| `snapshot` | `{"challenge", "race", "you": pid, "game": {"id", "name", "creator", "solo", "hints_left"}, "genie", "total", "elements": [...], "players": [...], "tiles": [...]}` (`hints_left` is a number in a solo game and null elsewhere; each element has `"rarity"`). |
+| `ping` | `{"now"}`: the heartbeat, with the server's time in milliseconds. |
+| `snapshot` | `{"challenge", "puzzle", "race", "you": pid, "now", "game": {"id", "name", "creator", "solo", "hints_left"}, "genie", "total", "elements": [...], "players": [...], "tiles": [...]}` (`hints_left` is a number in a solo game and null elsewhere; each element has `"rarity"`). |
 | `players` | `{"players": [{"pid", "name", "color", "level"?}]}`: who is connected now; in shared games each person has their Almanac `level`. |
 | `discovered` | `{"id", "label", "emoji", "credit"?, "by", "rarity", "pid", "found", "total"}` (plus `"unlocked"` for Time, with `pid` null). `rarity` is `common`, `uncommon`, `rare` or `epic`: how far the element is from the starting elements compared with all the others. |
 | `visitor` | `{"name": "Mr Alchemy", "elements": [element with "by" and "rarity"], "found", "total", "before"}`: Mr Alchemy has visited and the elements are already unlocked for the room. Pages play a cutscene and reveal them one at a time; a player who joins during it simply gets them in the snapshot. Public games only, once per game. |
@@ -269,6 +276,7 @@ Newest first. Add a line whenever an endpoint, event, status code or option is a
 - **2026-11 (profile)**: `GET /profile`.
 - **2026-11 (achievements)**: `GET /achievements`; the `achievement` event now also reaches players in shared games, prize challenges and races (to the one who earned it); option `--profile-file`; `profile` in the account-deletion summary.
 - **2026-11 (combination feats)**: a new solo achievement, `moonlight`, earned by combining two particular elements (`achievements.FEATS`) whatever the result; it appears in `GET /solo` and `GET /achievements` like any other, and a saved solo game keeps the feats it has made (`feats`).
+- **2026-11 (lost connections)**: `ping` event and `now` in the `snapshot`; optional `sent` on game requests (`409` when over 10 s old). The `: keepalive` comment is gone.
 - **2026-11 (build your own)**: `GET /build`, `GET /build/data`, `POST /build/create`, `POST /build/delete`, `POST /build/shared`, `GET /c/<id>`, `GET /c/<id>/info`, `POST /c/<id>/play`, `POST /c/<id>/report`, `GET /ops/challenges`, `POST /ops/challenges/delete`; `puzzle` in the `snapshot` and a `puzzle` event; `challenges` in the account-deletion summary; option `--challenges-file`.
 - **2026-11 (prize challenges)**: the daily challenge is replaced. `GET /prize`, `GET /prize/history`, `POST /prize/start` replace the `/daily` endpoints; one solo prize per 12-hour window, played from your Almanac, locked below 100 elements; no scores, boards or attempts. `challenge` in the `snapshot` and the `challenge_done` event changed. Shared games open at 25 elements (`multiplayer.earned` is now the Almanac size). Streaks no longer pay hints. `prize_entries` replaces `daily_entries` after deleting an account. Options `--prizes-file`; `--multiplayer-unlock` is now an Almanac size.
 - **2026-11 (Almanac)**: shared-game combinations whose ingredients you already have join your Almanac (`almanac` event); `level` in `players`; `level`, `almanac_size` and `prizes` on `GET /solo`; one hint for each new level.

@@ -39,23 +39,75 @@ let cursorShown = false;
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function api(path, body = {}) {
-  const send = () => fetch(BASE + path, {
-    method: "POST",
-    headers: Auth.headers({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ ...body, player: me.token }),
-  });
-  let res;
+// ---- the connection -------------------------------------------------------------------------------------------------------
+// The server speaks on the event stream every 3 s. Silence means the connection is gone even if nothing says so (Wi-Fi often
+// fails that way): the page then says so, pauses the board and keeps trying. Nothing is sent while it is gone, and every
+// action carries the server's own time, so one that was stuck on the way is refused instead of happening much later.
+const REQUEST_MS = 8000;      // a request still unanswered is given up
+const TICKET_MS = 7000;
+const SILENCE_MS = 9000;      // nothing heard for this long: the connection is gone
+const OPENING_MS = 15000;     // the first message of a new stream may take this long on a slow link
+const RETRY_MS = [3000, 4500]; // the longest wait between two tries to reconnect, picked at random in this range
+const NOT_SENT = "No connection, so that was not done.";
+const SENT_WHILE_LOST = new Set(["/ticket", "/join"]);   // what reconnecting needs
+// Doing these twice is the same as doing them once, so they may be tried again; adding, combining, wishing and the like may not.
+const REPEATABLE = new Set(["/cursor", "/tile/move", "/tile/grab", "/tile/drop", "/tile/remove", "/journal", "/join"]);
+const CHANGES_BOARD = new Set(["/combine", "/tile/add", "/tile/grab", "/tile/drop", "/tile/remove", "/tiles/clear", "/genie"]);
+let linkLost = false;
+let serverClock = null;       // {server, at}: the server's time, and this page's clock when it was heard
+let heardAt = 0;              // when the open stream last said anything
+let streaming = false;        // the open stream has sent its first message
+let attempt = 0;              // connect() calls so far: a later one cancels an earlier one still waiting
+
+function setClock(now) {
+  if (typeof now === "number") serverClock = { server: now, at: performance.now() };
+}
+
+/** One request with a time limit; resolves to [response, parsed body]. */
+async function request(path, payload) {
+  const control = new AbortController();
+  const timer = setTimeout(() => control.abort(), path === "/ticket" ? TICKET_MS : REQUEST_MS);
   try {
-    res = await send();
-  } catch (_) { // the connection dropped, e.g. the server is reloading: try once more
-    await sleep(1500);
-    res = await send();
+    const res = await fetch(BASE + path, {
+      method: "POST", headers: Auth.headers({ "Content-Type": "application/json" }), body: payload, signal: control.signal,
+    });
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (err) {
+      if (control.signal.aborted) throw err;   // otherwise: a non-JSON error page
+    }
+    return [res, data];
+  } catch (err) {
+    if (!control.signal.aborted) throw err;
+    Net.note(null);
+    throw Object.assign(new Error(NO_CONNECTION), { offline: true, timedOut: true, cause: err });
+  } finally {
+    clearTimeout(timer);
   }
-  let data = {};
+}
+
+async function api(path, body = {}) {
+  const refuse = () => Object.assign(new Error(NOT_SENT), { offline: true });
+  if (linkLost && !SENT_WHILE_LOST.has(path)) throw refuse();
+  const sent = serverClock ? { sent: Math.round(serverClock.server + performance.now() - serverClock.at) } : {};
+  const payload = JSON.stringify({ ...body, ...sent, player: me.token });
+  let res;
+  let data;
   try {
-    data = await res.json();
-  } catch (_) { /* non-JSON error page */ }
+    try {
+      [res, data] = await request(path, payload);
+    } catch (err) { // refused or cut, e.g. the server is reloading: try once more if a second go cannot do harm
+      if (err.timedOut || !REPEATABLE.has(path)) throw err;
+      await sleep(1500);
+      if (linkLost && !SENT_WHILE_LOST.has(path)) throw refuse();
+      [res, data] = await request(path, payload);
+    }
+  } catch (err) {
+    // The server may or may not have done it. If the stream is alive, ask for the board again; if not, the watchdog will.
+    if (CHANGES_BOARD.has(path) && !linkLost && performance.now() - heardAt < SILENCE_MS / 2) void connect();
+    throw err;
+  }
   if (!res.ok) {
     if (res.status === 401) { // the login session ended (server restarted, or the account was changed)
       Auth.clear();
@@ -115,7 +167,7 @@ function shareCursor(pos) {
 }
 
 async function sendCursorTick() {
-  if (cursorBusy || wantedCursor === null || !me.token) return;
+  if (cursorBusy || wantedCursor === null || !me.token || linkLost) return;
   if (players.size <= 1) { // nobody else is here
     wantedCursor = null;
     lastSentCursor = null;
@@ -833,6 +885,10 @@ async function finishTileDrag(d, clientX, clientY) {
     }
   } catch (err) {
     toast(err.message, "error");
+    if (err.offline) { // nothing more can be said to the server: put the tile back, so that it does not hide another
+      cancelDrag(d);
+      return;
+    }
     if (tiles.has(d.id)) {
       try {
         await api("/tile/drop", { tile: d.id, x, y });
@@ -843,6 +899,13 @@ async function finishTileDrag(d, clientX, clientY) {
 }
 
 // ---- dragging an element out of the list ------------------------------------------------------
+
+function dropItemDrag() {
+  if (!itemDrag) return;
+  if (itemDrag.ghost) itemDrag.ghost.remove();
+  itemDrag = null;
+  setTarget(null);
+}
 
 function onItemPointerDown(e) {
   if (e.button !== 0 || drag || itemDrag) return;
@@ -1550,6 +1613,10 @@ function playVisitor(d) {
 }
 
 const handlers = {
+  ping(d) {
+    setClock(d.now);
+  },
+
   visitor(d) {
     playVisitor(d);
   },
@@ -1557,6 +1624,7 @@ const handlers = {
   ended({ by, saved, awards }) {
     gameEnded = true;
     if (source) source.close();
+    hideOffline();
     forget();
     $("ended-title").textContent = "This game has ended";
     $("ended-text").textContent = `${by} ended the game. ` + (saved
@@ -1593,6 +1661,7 @@ const handlers = {
     flourish(`${d.icon} ${d.title}`, "Achievement unlocked", "epic");
   },
   snapshot(s) {
+    setClock(s.now);
     me.pid = s.you;
     gameCreator = s.game.creator || "";
     total = s.total;
@@ -1725,45 +1794,119 @@ const handlers = {
 };
 
 let reconnectTimer = null;
-let reconnectFailures = 0;   // in a row; reset when the stream opens
+let reconnectFailures = 0;   // in a row; reset when a stream sends its first message
 
-/** Try connect() again after a wait that grows with each failure in a row (Net.backoff), and never before the server's
- *  busy period (Net.wait) is over. The first retry still comes quickly (1 to 2 s), which covers a server reload. */
+/** Show the lost state and pause the board: whatever is half done is put back, and nothing more is sent. */
+function linkDown() {
+  if (linkLost || gameEnded) return;
+  linkLost = true;
+  $("offline").hidden = false;
+  $("app").classList.add("paused");
+  $("status").classList.remove("on");
+  if (drag) cancelDrag(drag);
+  dropItemDrag();
+  wantedCursor = null;
+  lastSentCursor = null;
+}
+
+function hideOffline() {
+  linkLost = false;
+  $("offline").hidden = true;
+  $("app").classList.remove("paused");
+}
+
+/** The first message of a new stream arrived: the board it carries is the true one. */
+function linkUp() {
+  const wasLost = linkLost;
+  streaming = true;
+  reconnectFailures = 0;
+  hideOffline();
+  $("status").classList.add("on");
+  letGo();
+  if (wasLost) toast("Back online");
+}
+
+/** A page starting afresh has nothing in its hand: put down any tile the server still thinks it holds (the drop may have been
+ *  lost with the old connection), so that others can move it. */
+function letGo() {
+  for (const [id, t] of tiles) {
+    if (t.data.held_by !== me.pid || drag?.id === id) continue;
+    const { x, y } = t.data;
+    api("/tile/drop", { tile: id, x, y }).then(() => settle(id, x, y)).catch(() => { /* gone, or already free */ });
+  }
+}
+
+/** Try connect() again: 1 to 2 s after the first failure, then every 3 to 4.5 s, and never before a wait the server itself
+ *  asked for (a busy server), so a network that comes back is used within seconds. */
 function reconnectLater() {
   clearTimeout(reconnectTimer);
   reconnectFailures += 1;
-  reconnectTimer = setTimeout(connect, Math.max(Net.backoff(reconnectFailures), Net.wait()));
+  const cap = RETRY_MS[0] + Math.random() * (RETRY_MS[1] - RETRY_MS[0]);
+  reconnectTimer = setTimeout(connect, Math.max(Math.min(Net.backoff(reconnectFailures), cap), Net.serverWait()));
 }
 
-// Back in view (a laptop opened again, a tab switched to) while a reconnect is waiting: try now, unless the server said to wait.
+/** The open stream failed or went silent. */
+function dropStream() {
+  if (source) source.close();
+  source = null;
+  if (gameEnded) return;
+  linkDown();
+  reconnectLater();
+}
+
+setInterval(() => {   // a connection can die without a word: silence is the sign
+  if (source && !gameEnded && !document.hidden && performance.now() - heardAt > (streaming ? SILENCE_MS : OPENING_MS)) dropStream();
+}, 1000);
+
+/** Try now if the board is waiting to reconnect (and the server did not ask us to wait). */
+function retryNow() {
+  if (!gameEnded && me.token && linkLost && !Net.serverWait()) void connect();
+}
+
+// Back in view (a laptop opened again, a tab switched to): look at once whether the stream is still alive.
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && reconnectTimer && !gameEnded && !Net.wait() && !$("status").classList.contains("on")) void connect();
+  if (document.hidden) return;
+  if (source && performance.now() - heardAt > SILENCE_MS) dropStream();
+  retryNow();
 });
+window.addEventListener("online", () => { reconnectFailures = 0; retryNow(); });
+window.addEventListener("offline", () => { if (source) dropStream(); });
 
 /** Opens the event stream with a one-time ticket, so the player token never appears in a URL. */
 async function connect() {
   clearTimeout(reconnectTimer);
+  attempt += 1;
+  const mine = attempt;
   if (source) source.close();
+  source = null;
   let ticket;
   try {
     ticket = (await api("/ticket")).ticket;
   } catch (err) {
-    if (gameEnded) return;
-    if (err.status === 403 || err.status === 404) void rejoin(); // the server no longer knows us (e.g. it restarted)
-    else reconnectLater();                                  // busy or unreachable: keep trying, more slowly each time
+    if (gameEnded || mine !== attempt) return;
+    if (err.status === 403 || err.status === 404) {
+      void rejoin();         // the server no longer knows us (e.g. it restarted)
+    } else {
+      linkDown();            // busy or unreachable: keep trying
+      reconnectLater();
+    }
     return;
   }
-  source = new EventSource(`${BASE}/events?ticket=${encodeURIComponent(ticket)}`);
+  if (gameEnded || mine !== attempt) return;
+  const stream = new EventSource(`${BASE}/events?ticket=${encodeURIComponent(ticket)}`);
+  source = stream;
+  streaming = false;
+  heardAt = performance.now();
   for (const [name, handler] of Object.entries(handlers)) {
-    source.addEventListener(name, (e) => handler(JSON.parse(e.data)));
+    stream.addEventListener(name, (e) => {
+      if (stream !== source && name !== "ended") return;
+      heardAt = performance.now();
+      handler(JSON.parse(e.data));
+      if (name === "snapshot") linkUp();
+    });
   }
-  source.onopen = () => { reconnectFailures = 0; $("status").classList.add("on"); };
-  source.onerror = () => {
-    $("status").classList.remove("on");
-    // A ticket works once, so the browser's own retry cannot reuse it: close and ask for a fresh one.
-    source.close();
-    if (!gameEnded) reconnectLater();
-  };
+  // A ticket works once, so the browser's own retry cannot reuse it: close and ask for a fresh one.
+  stream.onerror = () => { if (stream === source) dropStream(); };
 }
 
 // ---- joining ---------------------------------------------------------------------------------------
@@ -1810,6 +1953,8 @@ function showApp() {
 
 function showJoin(message = "") {
   if (source) source.close();
+  source = null;
+  hideOffline();
   me.token = null;
   cursorShown = false;
   wantedCursor = null;
@@ -1824,9 +1969,14 @@ async function rejoin() {
   rejoining = true;
   try {
     await join();
+    if (!linkLost) toast("Reconnected");   // otherwise "Back online" says so once the board is back
     void connect();
-    toast("Reconnected");
   } catch (err) {
+    if (err.offline || err.status === 429 || err.status === 503) { // not a refusal: we cannot get through yet
+      linkDown();
+      reconnectLater();
+      return;
+    }
     forget();
     showJoin(`Lost connection to the server and could not rejoin (${err.message}).`);
   } finally {

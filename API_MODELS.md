@@ -32,21 +32,21 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `/races/<id>/leave` | (none) |
 | `/races/<id>/start` | (none) |
 | `/g/<id>/join` | (none) |
-| `/g/<id>/ticket` | `player` anything |
-| `/g/<id>/report` | `player` anything, `target` text or null, `reason` text or null, `note` text or null |
-| `/g/<id>/end` | `player` anything, `save` true/false or null |
-| `/g/<id>/combine` | `player` anything, `b` text or null, `a` text or null, `element` text or null, `x` number or null, `y` number or null |
-| `/g/<id>/cursor` | `player` anything, `x` number or null, `y` number or null |
-| `/g/<id>/emote` | `player` anything, `emote` text or null |
-| `/g/<id>/genie` | `player` anything, `element` text or null |
-| `/g/<id>/hint` | `player` anything, `kind` text or null, `target` text or null |
-| `/g/<id>/journal` | `player` anything |
-| `/g/<id>/tile/add` | `player` anything, `element` text or null, `x` number or null, `y` number or null |
-| `/g/<id>/tile/grab` | `player` anything, `tile` text or null |
-| `/g/<id>/tile/move` | `player` anything, `tile` text or null, `x` number or null, `y` number or null, `cx` number or null, `cy` number or null |
-| `/g/<id>/tile/drop` | `player` anything, `tile` text or null, `x` number or null, `y` number or null |
-| `/g/<id>/tile/remove` | `player` anything, `tile` text or null |
-| `/g/<id>/tiles/clear` | `player` anything |
+| `/g/<id>/ticket` | `player` anything, `sent` number or null |
+| `/g/<id>/report` | `player` anything, `sent` number or null, `target` text or null, `reason` text or null, `note` text or null |
+| `/g/<id>/end` | `player` anything, `sent` number or null, `save` true/false or null |
+| `/g/<id>/combine` | `player` anything, `sent` number or null, `b` text or null, `a` text or null, `element` text or null, `x` number or null, `y` number or null |
+| `/g/<id>/cursor` | `player` anything, `sent` number or null, `x` number or null, `y` number or null |
+| `/g/<id>/emote` | `player` anything, `sent` number or null, `emote` text or null |
+| `/g/<id>/genie` | `player` anything, `sent` number or null, `element` text or null |
+| `/g/<id>/hint` | `player` anything, `sent` number or null, `kind` text or null, `target` text or null |
+| `/g/<id>/journal` | `player` anything, `sent` number or null |
+| `/g/<id>/tile/add` | `player` anything, `sent` number or null, `element` text or null, `x` number or null, `y` number or null |
+| `/g/<id>/tile/grab` | `player` anything, `sent` number or null, `tile` text or null |
+| `/g/<id>/tile/move` | `player` anything, `sent` number or null, `tile` text or null, `x` number or null, `y` number or null, `cx` number or null, `cy` number or null |
+| `/g/<id>/tile/drop` | `player` anything, `sent` number or null, `tile` text or null, `x` number or null, `y` number or null |
+| `/g/<id>/tile/remove` | `player` anything, `sent` number or null, `tile` text or null |
+| `/g/<id>/tiles/clear` | `player` anything, `sent` number or null |
 | `/ops/invites/create` | `count` whole number or null, `note` text or null |
 | `/ops/invites/revoke` | `id` text or null |
 | `/ops/reports/dismiss` | `id` text or null |
@@ -74,7 +74,8 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 
 | Event | Fields |
 |---|---|
-| `snapshot` | `challenge` ChallengeInfo or null, `puzzle` PuzzleInfo or null, `race` RaceInfo or null, `you` text, `game` GameInfo, `genie` GenieStatus, `total` whole number, `elements` list of Element, `players` list of Seat, `tiles` list of Tile |
+| `snapshot` | `challenge` ChallengeInfo or null, `puzzle` PuzzleInfo or null, `race` RaceInfo or null, `you` text, `now` whole number, `game` GameInfo, `genie` GenieStatus, `total` whole number, `elements` list of Element, `players` list of Seat, `tiles` list of Tile |
+| `ping` | `now` whole number |
 | `players` | `players` list of Seat |
 | `cursor` | `pid` text, `x` number or null, `y` number or null |
 | `tile_added` | `tile` Tile |

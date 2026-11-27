@@ -101,6 +101,7 @@ class ReportChallenge(Request):
 class InGame(Request):
     """Every request from inside a game names its player. The token is checked by the game itself, which answers 403."""
     player: Any = None
+    sent: float | None = None     # the server time the page saw when it sent this; an action over 10 s old is refused (409)
 
 
 class EndGame(InGame):
@@ -261,7 +262,7 @@ MESSAGES = {
     "invite": _FORM.format("your invite code"),
     "name": _FORM.format("the name"),
     "note": _FORM.format("your note"), "reply": _FORM.format("your reply"),
-    "x": _MOVE, "y": _MOVE, "cx": _MOVE, "cy": _MOVE, "tile": _MOVE, "a": _MOVE, "b": _MOVE,
+    "x": _MOVE, "y": _MOVE, "sent": _MOVE, "cx": _MOVE, "cy": _MOVE, "tile": _MOVE, "a": _MOVE, "b": _MOVE,
     "element": f"that element did not come through properly: {_TRY_AGAIN}",
     "save": "please say whether to save the game",
     "goal_count": "please give the number of elements as a whole number",
@@ -388,12 +389,17 @@ class Snapshot(Sent):
     puzzle: PuzzleInfo | None
     race: RaceInfo | None
     you: str
+    now: int                       # the server's time in milliseconds
     game: GameInfo
     genie: GenieStatus
     total: int
     elements: list[Element]
     players: list[Seat]
     tiles: list[Tile]
+
+
+class Ping(Sent):
+    now: int                       # the server's time in milliseconds
 
 
 class Players(Sent):
@@ -494,7 +500,7 @@ class Ended(Sent):
 
 
 EVENTS: dict[str, type[Sent]] = {
-    "snapshot": Snapshot, "players": Players, "cursor": CursorMoved, "tile_added": TileAdded, "tile_grabbed": TileGrabbed,
+    "snapshot": Snapshot, "ping": Ping, "players": Players, "cursor": CursorMoved, "tile_added": TileAdded, "tile_grabbed": TileGrabbed,
     "tile_moved": TileMoved, "tile_dropped": TileDropped, "tile_removed": TileRemoved, "tiles_cleared": TilesCleared,
     "discovered": Discovered, "achievement": Achievement, "challenge_done": ChallengeDone, "race_won": RaceWon,
     "puzzle": PuzzleInfo, "genie": GenieChanged, "visitor": Visitor, "emote": Emoted, "ended": Ended, "almanac": AlmanacGained,

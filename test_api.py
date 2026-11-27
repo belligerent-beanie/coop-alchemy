@@ -15,7 +15,7 @@ from accounts import AccountStore
 from games import GameRegistry
 from recipes import load_recipes, parse_recipes
 from server import AlchemyServer
-from state import Challenge, GameError, GameState, Puzzle, Race
+from state import Challenge, GameError, GameState, Puzzle, Race, heartbeat
 from visitor import VisitorPolicy
 
 ROOT = Path(__file__).resolve().parent
@@ -133,6 +133,7 @@ class EventTests(unittest.TestCase):
         sub = puzzle.subscribe(player.token)
         a = puzzle.add_tile(player.token, "earth", 0.2, 0.2)
         puzzle.combine(player.token, a["id"], element="water")
+        sub.messages.put(heartbeat())   # the stream adds these itself (server.py)
         self.drain(sub, seen)
         self.assertEqual(sorted(set(api.EVENTS) - seen), [])
 

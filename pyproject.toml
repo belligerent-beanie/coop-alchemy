@@ -27,13 +27,14 @@ ignore = [
 "test_*.py" = ["S"]                  # tests build fake passwords, shell out and use random on purpose
 "bench_*.py" = ["S"]                 # load/benchmark tools, not shipped code
 "touch_check.py" = ["S", "E731"]   # (E731: a lambda wrapping a JS snippet reads better than a def)
+"net_check.py" = ["S"]             # a developer tool like touch_check.py: throwaway accounts, fixed commands
 "ops/*" = ["S603", "S607"]          # operator tools run fixed argument lists (git, schtasks, python), never user input
 "recipe_flowchart.py" = ["S603"]
 "reload.py" = ["S603"]
 
 [tool.coverage.run]
 source = ["."]
-omit = ["test_*.py", "bench_*.py", "touch_check.py", "_private-backup-*/*", "_transfer/*", "design/*", "ops/*"]
+omit = ["test_*.py", "bench_*.py", "touch_check.py", "net_check.py", "_private-backup-*/*", "_transfer/*", "design/*", "ops/*"]
 branch = true
 
 [tool.coverage.report]

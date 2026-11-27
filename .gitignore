@@ -56,3 +56,4 @@ icon_files/
 coverage.xml
 ruff-report.json
 .ruff_cache/
+net-check-out/

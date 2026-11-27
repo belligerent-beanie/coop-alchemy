@@ -176,6 +176,18 @@ def format_event(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def stamp() -> int:
+    """The server's time in milliseconds. A page learns it from the stream and sends it back with each action, so the age of an
+    action is measured on one clock, whatever the player's device says."""
+    return int(time.time() * 1000)
+
+
+def heartbeat() -> str:
+    """Sent on every event stream every few seconds. Unlike a comment line, the page can see it, so it can tell that the
+    connection has gone silent."""
+    return format_event("ping", {"now": stamp()})
+
+
 def clean_name(raw: object) -> str:
     if not isinstance(raw, str):
         raise GameError(400, "name must be text")
@@ -395,6 +407,7 @@ class GameState:
             "puzzle": self._puzzle_json(),
             "race": self._race_json(),
             "you": player.pid,
+            "now": stamp(),
             "game": {"id": self.slug, "name": self.name, "creator": self.creator, "solo": self.solo is not None,
                      "hints_left": self._hints_left() if self.solo is not None else None},
             "genie": self._genie_status(),
