@@ -584,6 +584,12 @@ scrolls switches it. The game board has no link; it uses whichever look was chos
 In the Euler look, hovering something with a mouse (`sparkle.js`) turns it black and white inside a pulsing dark aura that throws off black sparkles; touch screens get none of
 it, and with reduced motion only the grey-out stays.
 
+## Damaged records
+
+Every stored record (accounts, solo progress, profiles, saved games, drafts, reports, invites) is checked against its shape in
+`records.py` when it is read. One that does not fit is never rewritten or deleted (except when its account is deleted): the server
+logs `damaged ... record` with the field names, refuses only its owner, and everyone else carries on. Fix it by hand in the file.
+
 ## Guides
 
 **Guides** (`/guides`, linked at the top of the home page) lists every tutorial and opens any of them on demand: the hint guide (in

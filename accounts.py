@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import alchemylog  # also gives the "alchemy" loggers a quiet default handler
+import records
 from commonpasswords import is_common
 from state import MAX_NAME_LEN, GameError
 
@@ -154,11 +155,12 @@ class AccountStore:
 
     # ---- file ----------------------------------------------------------
 
-    def _load(self) -> dict[str, dict[str, Any]]:
+    def _load(self) -> records.Checked:
+        """The accounts that fit records.Account; damaged ones ride along in `.damaged` and are written back untouched."""
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return {}
+            return records.Checked()
         except (OSError, ValueError) as exc:
             # Refuse to carry on rather than overwrite a damaged file and lose every account.
             raise GameError(500, f"the accounts file ({self.path.name}) cannot be read; "
@@ -166,7 +168,7 @@ class AccountStore:
         accounts = data.get("accounts") if isinstance(data, dict) else None
         if not isinstance(accounts, dict):
             raise GameError(500, f"the accounts file ({self.path.name}) is not in the expected format")
-        return accounts
+        return records.split(records.Account, accounts, "account")
 
     def _stamp(self) -> tuple[int, int] | None:
         """Changes whenever the file is rewritten (by us, or by accounts_admin.py); None if there is no file."""
@@ -178,7 +180,7 @@ class AccountStore:
             raise GameError(500, f"the accounts file ({self.path.name}) cannot be read") from exc
         return info.st_mtime_ns, info.st_size
 
-    def _peek(self) -> dict[str, dict[str, Any]]:
+    def _peek(self) -> records.Checked:
         """A READ-ONLY view of the accounts, for the lookups made on every request (call with the lock held).
 
         The file is parsed only when it has changed since the last time, which is what makes a logged-in request cheap
@@ -194,14 +196,19 @@ class AccountStore:
         self._cache = (stamp, accounts)
         return accounts
 
-    def _save(self, accounts: dict[str, dict[str, Any]]) -> None:
+    def _save(self, accounts: records.Checked) -> None:
         self._cache = None  # whatever happens next, readers must look at the file again
+        for key, record in accounts.items():
+            why = records.problem(records.Account, record)
+            if why is not None:   # a fault in this program: writing it would lock the account out
+                log.error("refusing to write a malformed account record %r: %s", key.replace("\n", " "), why)
+                raise GameError(500, "the account could not be saved (see the server console)")
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"version": 1, "accounts": accounts}, handle, ensure_ascii=False, indent=1)
+                json.dump({"version": 1, "accounts": accounts.everything()}, handle, ensure_ascii=False, indent=1)
             os.replace(tmp, self.path)
         except OSError as exc:
             raise GameError(500, "the account could not be saved (see the server console)") from exc
@@ -261,9 +268,9 @@ class AccountStore:
             for k in stale:
                 del accounts[k]
             self._save(accounts)
-        if key in accounts:
+        if key in accounts or key in accounts.damaged:
             raise GameError(409, "that username is taken")
-        if email_key and any(r.get("email_key") == email_key for r in accounts.values()):
+        if email_key and any(isinstance(r, dict) and r.get("email_key") == email_key for r in accounts.everything().values()):
             raise GameError(409, "that email address already has an account")
         if len(accounts) >= self.max_accounts:
             raise GameError(409, "this server has reached its limit on accounts")
@@ -348,7 +355,10 @@ class AccountStore:
             paused = self._account_paused_until(key, now)
             if paused > now and not self._is_known_client(key, client, now):
                 raise GameError(429, f"too many wrong passwords for this account; try again in {int(paused - now) + 1} seconds")
-            record = self._peek().get(key)
+            peeked = self._peek()
+            if key in peeked.damaged:
+                raise GameError(403, "this account cannot be used right now (its record is damaged): ask the administrator")
+            record = peeked.get(key)
         salt = record["salt"] if record else "00" * 16
         iterations = record.get("iterations", self._iterations) if record else self._iterations
         hashing = time.monotonic()
@@ -593,6 +603,12 @@ class AccountStore:
 
     # ---- administration (accounts_admin.py) ----------------------------
 
+    def stored(self, username: str) -> records.Account | None:
+        """A copy of the account's record as an object (None if there is none, or it is damaged)."""
+        with self._lock:
+            record = self._peek().get(key_of(username))
+            return None if record is None else records.Account.model_validate(record)
+
     def usernames(self) -> list[str]:
         with self._lock:
             return sorted((r["name"] for r in self._peek().values()), key=str.casefold)
@@ -762,6 +778,7 @@ class AccountStore:
         key = key_of(username)
         with self._lock:
             accounts = self._load()
-            if accounts.pop(key, None) is None:
+            found = accounts.pop(key, None), accounts.damaged.pop(key, None)   # deleting removes a damaged record too
+            if found == (None, None):
                 raise GameError(404, f"there is no account called {username!r}")
             self._save(accounts)

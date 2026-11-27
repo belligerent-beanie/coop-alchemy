@@ -15,11 +15,13 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+import records
 from accounts import key_of
 from hints import HINT_REWARD_MIN_STREAK, MAX_HINTS, STARTING_HINTS
 from state import GameError
 
 KEEP_REWARD_KEYS = 120   # daily-challenge rewards remembered per account (so one challenge cannot pay twice)
+DAMAGED = "your solo progress record is damaged: ask the administrator"
 
 
 class SoloStore:
@@ -55,11 +57,35 @@ class SoloStore:
         except OSError as exc:
             raise GameError(500, "solo progress could not be saved (see the server console)") from exc
 
+    @staticmethod
+    def _user(data: dict[str, Any], username: str) -> dict[str, Any] | None:
+        """The account's record, checked (records.Almanac); None if it has none. A damaged one refuses its owner only."""
+        user = data["users"].get(key_of(username))
+        if user is None:
+            return None
+        why = records.problem(records.Almanac, user)
+        if why is not None:
+            records.warn("solo", key_of(username), why)
+            raise GameError(500, DAMAGED)
+        return user
+
+    def _write(self, data: dict[str, Any], user: dict[str, Any]) -> None:
+        why = records.problem(records.Almanac, user)
+        if why is not None:   # a fault in this program: writing it would lock the player out
+            records.warn("solo (about to be written)", str(len(data["users"])), why)
+            raise GameError(500, "solo progress could not be saved (see the server console)")
+        self._save(data)
+
+    def stored(self, username: str) -> records.Almanac:
+        """A copy of the account's record as an object (empty if it has none)."""
+        with self._lock:
+            return records.Almanac.model_validate(self._user(self._load(), username) or {})
+
     def load(self, username: str) -> dict[str, Any]:
         """What GameState.export() wrote for this account last time (empty for a new account)."""
         with self._lock:
-            user = self._load()["users"].get(key_of(username))
-            return dict(user["game"]) if user and isinstance(user.get("game"), dict) else {}
+            user = self._user(self._load(), username)
+            return dict(user["game"]) if user and user.get("game") else {}
 
     def record(self, username: str, game: dict[str, Any], found: int, total: int, complete: bool,
                earned: Iterable[str] = ()) -> list[str]:
@@ -69,9 +95,12 @@ class SoloStore:
         """
         with self._lock:
             data = self._load()
-            user = data["users"].setdefault(key_of(username), {"complete": False})
+            user = self._user(data, username) or data["users"].setdefault(key_of(username), {"complete": False})
             was = bool(user.get("complete"))
-            user["game"] = {"discovered": game.get("discovered", {}), "genie": game.get("genie", {}),
+            old = user.get("game") or {}
+            # Nothing found is ever dropped: an element the recipe book no longer has stays in the record, though no game shows it.
+            user["game"] = {**old, "discovered": {**old.get("discovered", {}), **game.get("discovered", {})},
+                            "genie": game.get("genie", {}), "feats": game.get("feats", []),
                             "hints": game.get("hints", {})}   # the balance itself lives beside the game (see hints())
             user["found"], user["total"] = found, total
             if complete and not was:
@@ -81,22 +110,21 @@ class SoloStore:
             new = [a for a in earned if a not in have]
             for a in new:
                 have[a] = int(self._clock())
-            self._save(data)
+            self._write(data, user)
             return new
 
     def status(self, username: str) -> dict[str, Any]:
         """{"found", "total", "complete"} as last recorded; zeros for an account that never played solo."""
         with self._lock:
-            user = self._load()["users"].get(key_of(username)) or {}
+            user = self._user(self._load(), username) or {}
             return {"found": int(user.get("found", 0)), "total": int(user.get("total", 0)),
                     "complete": bool(user.get("complete"))}
 
     def achievements(self, username: str) -> dict[str, int]:
         """{achievement id: unix time it was earned}."""
         with self._lock:
-            user = self._load()["users"].get(key_of(username)) or {}
-            have = user.get("achievements")
-            return {k: int(v) for k, v in have.items() if isinstance(v, (int, float))} if isinstance(have, dict) else {}
+            user = self._user(self._load(), username) or {}
+            return {k: int(v) for k, v in user.get("achievements", {}).items()}
 
     def is_complete(self, username: str) -> bool:
         return self.status(username)["complete"]
@@ -106,20 +134,20 @@ class SoloStore:
     def hints(self, username: str) -> int:
         """Hints this account has left. An account that never spent or earned one has STARTING_HINTS."""
         with self._lock:
-            user = self._load()["users"].get(key_of(username)) or {}
+            user = self._user(self._load(), username) or {}
             balance = user.get("hints")
-            return balance if isinstance(balance, int) and not isinstance(balance, bool) and balance >= 0 else STARTING_HINTS
+            return STARTING_HINTS if balance is None else balance
 
     def spend_hint(self, username: str) -> int:
         """Use one hint; returns what is left. 429 if there are none."""
         with self._lock:
             data = self._load()
-            user = data["users"].setdefault(key_of(username), {"complete": False})
+            user = self._user(data, username) or data["users"].setdefault(key_of(username), {"complete": False})
             left = self.hints(username)
             if left <= 0:
                 raise GameError(429, "you are out of hints: finish a daily challenge on a streak of two days or more to earn another")
             user["hints"] = left - 1
-            self._save(data)
+            self._write(data, user)
             return left - 1
 
     def reward_hint(self, username: str, key: str, streak: int) -> int | None:
@@ -129,15 +157,14 @@ class SoloStore:
             return None
         with self._lock:
             data = self._load()
-            user = data["users"].setdefault(key_of(username), {"complete": False})
-            paid = user.get("hint_rewards")
-            paid = [k for k in paid if isinstance(k, str)] if isinstance(paid, list) else []
+            user = self._user(data, username) or data["users"].setdefault(key_of(username), {"complete": False})
+            paid = user.get("hint_rewards", [])
             if key in paid:
                 return None
             balance = min(MAX_HINTS, self.hints(username) + 1)
             user["hints"] = balance
             user["hint_rewards"] = (paid + [key])[-KEEP_REWARD_KEYS:]
-            self._save(data)
+            self._write(data, user)
             return balance
 
     def wallet(self, username: str) -> "StoreWallet":

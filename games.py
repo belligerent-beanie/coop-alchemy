@@ -21,6 +21,7 @@ import time
 import unicodedata
 from typing import Any, Callable
 
+import records
 from accounts import key_of
 from achievements import MULTIPLAYER_UNLOCK_AT, unlock_progress
 from daily import MAX_ATTEMPTS, TIERS, DailyStore, reference_sizes, target_pools
@@ -392,7 +393,9 @@ class GameRegistry:
             return 0
         with self._lock:
             for data in items:
-                if not isinstance(data, dict):
+                why = records.problem(records.LiveGame, data)
+                if why is not None:
+                    records.warn("running game", str(data.get("slug") if isinstance(data, dict) else "?"), why)
                     continue
                 slug = data.get("slug")
                 name = clean_game_name(data.get("name")) or str(slug)

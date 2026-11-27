@@ -66,6 +66,8 @@ PALETTE = (
 # How far (in workspace fractions) extra result tiles are offset from the first.
 RESULT_OFFSET = 0.03
 RECENT_SECONDS = 30 * 60.0  # how long after leaving a game it still shows under "recently joined"
+# Elements the recipe book has renamed, old id -> new id, so that progress saved under the old name still counts.
+RENAMED = {"land": "ground"}
 
 
 class GameError(Exception):
@@ -878,7 +880,8 @@ class GameState:
         with self._lock:
             saved = data.get("discovered")
             if isinstance(saved, dict):
-                for eid, by in saved.items():
+                for old, by in saved.items():
+                    eid = old if old in self.book.elements else RENAMED.get(old, old)
                     if eid in self.book.elements and eid not in self._discovered:
                         self._discovered[eid] = by if isinstance(by, str) else None
             if self._djinn in self._discovered:
