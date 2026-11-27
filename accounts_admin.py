@@ -10,7 +10,7 @@ Usage:
                                                        written to a file beside the accounts file (never printed); it must be changed at first login
     python3 accounts_admin.py make-admin <username>    lets the account review recipe promotion requests
     python3 accounts_admin.py remove-admin <username>
-    python3 accounts_admin.py make-designer <username> gives the account the on-page UI picker (Alt+Shift+P): tweak fill, border and text, export the changes
+    python3 accounts_admin.py make-designer <username> marks a designer: the Icon studio, and design patches in preview
     python3 accounts_admin.py remove-designer <username>
     python3 accounts_admin.py make-bot <username>      an automated proposer: no limit on drafts or waiting proposals
     python3 accounts_admin.py remove-bot <username>

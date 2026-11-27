@@ -185,18 +185,8 @@ undoes it; `list` shows them). They are meant for automated proposers such as `p
 The account must exist first, so sign up for it on the site, then mark it.
 
 **Designers** are accounts marked with `python3 accounts_admin.py make-designer <username>` (`remove-designer` undoes it).
-Their pages get a small UI picker: press Alt+Shift+P (or the Design button), click an element, (Shift-click adds more elements, and the tools then change all of them at once) then use Fill, Border, Shadow, Text, Font (text colour, size, weight, line height, letter spacing, alignment), Size (type a size, or drag the
-handles on the page), Spacing (padding and margin), Radius Layout (display, flex and grid alignment and gap, opacity) or Tone (shift hue, saturation and brightness of the whole selection together). Fill and Font show the contrast ratio against what is behind the text (WCAG AA and
-AAA, the same measure axe-core uses, and APCA, the measure proposed for WCAG 3), and the export notes when a change altered it. *Copy look* / *Paste look* (Alt+Shift+C / Alt+Shift+V) carry an element's fill, type, border, corners, shadow and padding to another in one
-undoable step. Hold M with an element selected and move over another to measure the distances between them. Hold G to see what lines up with the selected element. Press / to select everything that matches a CSS selector (or some words). Press I to inspect what is under the pointer: size, type, colours, WCAG and APCA contrast, and the name a screen reader would give it. Every colour picker lists the colours already on the page, the site's own variables first (`--brown`, `--fg`…). Ctrl+Z undoes a step and
-Ctrl+Shift+Z (or Ctrl+Y) redoes it. Hold *Compare* (or the `\` key) to see the page without your edits. *Preview* opens the page in a real
-window of phone, tablet or laptop size (named `dz-preview`, with no picker) that shows the same edits and reloads when they change
-(↑ selects the parent, ↓ a child, Enter opens the tools, Esc closes them). Edits are only in that browser (they are kept
-through reloads, per page, until reset). Alt+Shift+E (or "Changes" > Copy) copies every change as Markdown (page, selector, before → after); paste it to
-Claude or a developer to apply in the code ("Download" saves it as ui-changes-<page>.md, which can be given to Claude the same way).
-A short guide opens the first time the picker is turned on and under "Guide".
-It changes nothing for other players and is a convenience, not a security feature.
-The same picker also ships as a **Chrome extension for any site** (`extension/`, see its README): `static/designer.js` is the one copy of the code.
+They get the [Icon studio](#guides) and see design patches that are in preview. The on-page UI picker designers used to get is
+now a separate Chrome extension for any site, [SiteCleaner](https://github.com/belligerent-beanie/sitecleaner).
 
 A first administrator can be made with `python3 accounts_admin.py create-admin` (an account called `admin`, with a random temporary password saved to `admin-first-password.txt` beside the accounts file and never printed; it must be changed at first login), and **admins** are accounts marked with `python3 accounts_admin.py make-admin <username>`
 (`remove-admin` undoes it; `list` shows them). Admins see **Review proposals** on the home
@@ -597,7 +587,7 @@ it, and with reduced motion only the grey-out stays.
 ## Guides
 
 **Guides** (`/guides`, linked at the top of the home page) lists every tutorial and opens any of them on demand: the hint guide (in
-the player's solo game), the designer picker's guide and the Icon studio's (designers and administrators only). Each guide lives on
+the player's solo game) and the Icon studio's (designers and administrators only). Each guide lives on
 the page it explains and opens there with `?guide=<name>`; the page says which ones you have seen, and can make them all appear by
 themselves again.
 
@@ -641,7 +631,7 @@ plain `[data-page="home"] h1`: aim a rule with the same ids (`html[data-page="ho
 whose braces do not balance cannot be switched on (it would swallow the patches after it); the Patches panel shows why.
 
 Each patch is **Off** (the default), **Preview** (only administrators and designers see it) or **On** (everyone). Switch them on the
-Operations page (*Design patches*), in the designer picker (*Patches*, which also reloads the patch styles in place), or with
+Operations page (*Design patches*), or with
 `python3 patches.py list` and `python3 patches.py on|preview|off <name>`. The state is kept in `patches_state.json` (not in git); the patch
 files are code and are committed. Every page links `/patches.css`, which holds the patches that apply to whoever asks, so a change shows
 when a page is next loaded and nothing needs a restart. To keep a patch for good, move its rules into `static/style.css` (or `euler.css`) and

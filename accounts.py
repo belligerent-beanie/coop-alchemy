@@ -704,7 +704,7 @@ class AccountStore:
             self._save(accounts)
 
     def is_designer(self, username: str) -> bool:
-        """True for accounts marked as designers (accounts_admin.py make-designer): they get the on-page UI picker (static/designer.js)."""
+        """True for accounts marked as designers (accounts_admin.py make-designer): they get the Icon studio and see design patches in preview."""
         with self._lock:
             record = self._peek().get(key_of(username))
             return bool(record and record.get("designer") is True)
