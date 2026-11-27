@@ -9,7 +9,8 @@ this file in the same commit (and add a line to the [change log](#change-log)).
 
 - **Format.** Request and response bodies are JSON objects. A POST body is required (send `{}` if there is nothing to say)
   and may be at most 4096 bytes. Positions are fractions (0 to 1) of the workspace size.
-- **Errors.** Every error is `{"error": "<message for a person>"}` with an HTTP status. Statuses used: `400` bad or missing
+- **Errors.** Every error is `{"error": "<message for a person>"}` with an HTTP status. A request refused because a value has
+  the wrong type also carries `"problems": [{"field", "problem"}]`. Field by field: [API_MODELS.md](API_MODELS.md). Statuses used: `400` bad or missing
   input, `401` not logged in (or a wrong password), `403` not allowed, `404` not found, `409` conflict (name taken, game full,
   limits), `429` too many attempts (see Limits), `500` the server could not save, `503` the human check is unavailable.
 - **Logging in.** `POST /register` or `POST /login` returns a session token, and also sets it as an `HttpOnly; SameSite=Lax` cookie
@@ -248,6 +249,7 @@ Newest first. Add a line whenever an endpoint, event, status code or option is a
 - **2026-11 (profile)**: `GET /profile`.
 - **2026-11 (achievements)**: `GET /achievements`; the `achievement` event now also reaches players in shared games, daily challenges and races (to the one who earned it); option `--profile-file`; `profile` in the account-deletion summary.
 - **2026-11 (combination feats)**: a new solo achievement, `moonlight`, earned by combining two particular elements (`achievements.FEATS`) whatever the result; it appears in `GET /solo` and `GET /achievements` like any other, and a saved solo game keeps the feats it has made (`feats`).
+- **2026-11 (checked requests)**: a `POST` value of the wrong type is refused with `400`, a sentence for the player in `error` and the field names in `problems`; extra fields are ignored. Every field is listed in [API_MODELS.md](API_MODELS.md).
 - **2026-11 (checked records)**: stored records are checked against `records.py`. A damaged one is left untouched and affects only its owner: `POST /login` answers `403` for a damaged account, and Solo or draft requests answer `500` for a damaged record of their own.
 - **2026-11 (picker removed)**: pages no longer load a UI picker for designers (it is now the separate SiteCleaner extension); `designer` on `GET /me` and `POST /patches/set` are unchanged.
 - **2026-11 (designer role)**: `designer` on `GET /me`; `accounts_admin.py make-designer` and `remove-designer`.

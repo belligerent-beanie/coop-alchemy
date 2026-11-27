@@ -128,6 +128,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import alchemylog
+import api
 from accounts import MAX_ACCOUNTS, SESSION_MAX_SECONDS, AccountStore, account_limit, clean_email, key_of
 from achievements import ACHIEVEMENTS, BADGES, MULTIPLAYER_UNLOCK_AT, describe_badges
 from achievements import describe as describe_achievements
@@ -780,7 +781,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     raise GameError(404, "not found")
         except GameError as exc:
-            self._json(exc.status, {"error": exc.message})
+            self._json(exc.status, exc.reply())
 
     def do_POST(self) -> None:
         self._body_read = False
@@ -925,7 +926,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise GameError(429, "slow down: too many requests")
                 self._json(200, run_action(game, rest, token, body))
         except GameError as exc:
-            self._json(exc.status, {"error": exc.message})
+            self._json(exc.status, exc.reply())
 
     # ---- helpers ------------------------------------------------------
 
@@ -1337,6 +1338,7 @@ class Handler(BaseHTTPRequestHandler):
             raise GameError(400, "body must be valid JSON") from None
         if not isinstance(data, dict):
             raise GameError(400, "body must be a JSON object")
+        api.check_request(urlsplit(self.path).path, data)
         return data
 
     def _send_text(self, status: int, text: str, ctype: str) -> None:
