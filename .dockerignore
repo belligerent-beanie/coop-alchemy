@@ -15,6 +15,8 @@ aigen
 # the private recipe book and pictures live in the data volume (/data/recipes.json, /data/elements), never in the image
 recipes.json
 challenge_pool.json
+# the Nerd Council holds recipes (triple combinations): as private as the book
+nerds.json
 recipes.mmd
 recipes.svg
 recipes.html

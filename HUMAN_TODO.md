@@ -71,6 +71,17 @@ the exact commands and a check are in [LAUNCH.md](LAUNCH.md). Tick as you go.
       or the "lobby was full" count climbs, that is the trigger to start on capacity (DEPLOYMENT.md, "Watching it live").
 - [ ] Decide when to switch off the Windows live server for good.
 
+## 8. Nerd Council and the Ancient Table (built)
+
+Design and status: [DESIGN_nerd_council.md](DESIGN_nerd_council.md). The council file `nerds.json` is private, like the recipe book.
+
+- [ ] **Write the triple pages** for the airplane nerd's two articles (`airbus`, `fighter jet`). Until then the table makes nothing in the real game.
+      A page is a result (new label and emoji), three different ingredients and the one shown. Run `python validate_recipes.py` after.
+- [ ] **Look at it on a phone** (`/tent` and the Tent card on the home Solo tab); it was only checked on a desktop-width window.
+- [ ] **Art:** commission the tent icon and the nerd silhouettes. Drop `static/nerds/<id>.svg` to replace one nerd's figure.
+- [ ] **Decide later:** pages per article; the element-by-element review for flavours; more nerds (the table seats 5).
+- [ ] **Before deploying:** put `nerds.json` on the live server in `/data` (it is not in git or the image) and check older player saves load.
+
 ## What I can do when you say go
 
 Anything marked "code side done" above can be redone or changed on request. Ones that are waiting on you: checking the tunnel and server once they

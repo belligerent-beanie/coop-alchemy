@@ -102,6 +102,17 @@ this file in the same commit (and add a line to the [change log](#change-log)).
 | `GET /prize/history` | session | `{"windows": [{"window", "target", "won", "route"}]}`: closed windows, newest first, with one way to make each prize from the starting elements. Empty while locked. |
 | `POST /prize/start` | session | `{}` → `{"id", "url"}`: your run at this window's prize, the one in progress or a new one starting from your Almanac without the target. `403` below 100 elements, `409` if the prize is out of reach, `404` if there is none. |
 
+## The Tent (Nerd Council)
+
+A collection of nerds who love certain elements. A nerd shows himself once your Almanac holds his base element (airplane for the first). Showing him something he loves gives you a page: one triple combination (three different elements) and one of its three ingredients. Putting the three on the Ancient Table makes the result, a new element that exists only here; it joins your Almanac and counts towards its size. All need a session. Without a nerds file the tent is empty and never opens.
+
+| Method and path | Auth | Body → reply |
+|---|---|---|
+| `GET /tent` | none | The tent page. |
+| `GET /tent/data` | session | `{"unlocked", "nerds": [{"id", "name", "base", "greeting", "articles": [{"element", "submitted"}]}], "pages": [{"nerd", "article", "shown", "made", "result"}], "totals": {"nerds", "pages", "made", "submitted"}, "owned": [{"id", "label", "emoji", "pic"?}]}`: only nerds you have met, only articles you own, only pages you hold; `result` stays `null` until you make it. `owned` is what you may put on the table. |
+| `POST /tent/submit` | session | `{"nerd", "article"}` → `{"page", "tent"}`: `page` is true when the nerd gave you a page, false when the council has not finished one (the article is not used up). `404` no such nerd (or not met), `409` they do not love that, you do not have it or you already showed it. |
+| `POST /tent/table` | session | `{"ingredients": [a, b, c]}` → `{"made", "new", "tent"}`: `made` is the result (`{"id", "label", "emoji"}`) or `null` when nothing happens, `new` whether it was made for the first time. The answer is the same for a triple that does not exist and one whose page you do not hold. `400` unless three different elements, `409` if you do not have all three. |
+
 ## Built challenges
 
 Challenges players make ("Build your own"). All need a session; building and playing open at 100 elements in the Almanac. Nothing
@@ -277,6 +288,7 @@ Newest first. Add a line whenever an endpoint, event, status code or option is a
 - **2026-11 (achievements)**: `GET /achievements`; the `achievement` event now also reaches players in shared games, prize challenges and races (to the one who earned it); option `--profile-file`; `profile` in the account-deletion summary.
 - **2026-11 (combination feats)**: a new solo achievement, `moonlight`, earned by combining two particular elements (`achievements.FEATS`) whatever the result; it appears in `GET /solo` and `GET /achievements` like any other, and a saved solo game keeps the feats it has made (`feats`).
 - **2026-11 (lost connections)**: `ping` event and `now` in the `snapshot`; optional `sent` on game requests (`409` when over 10 s old). The `: keepalive` comment is gone.
+- **2026-12 (the Tent)**: `GET /tent`, `GET /tent/data`, `POST /tent/submit`, `POST /tent/table`; `tent` in the Almanac record (counts towards its size); option `--nerds-file`.
 - **2026-11 (build your own)**: `GET /build`, `GET /build/data`, `POST /build/create`, `POST /build/delete`, `POST /build/shared`, `GET /c/<id>`, `GET /c/<id>/info`, `POST /c/<id>/play`, `POST /c/<id>/report`, `GET /ops/challenges`, `POST /ops/challenges/delete`; `puzzle` in the `snapshot` and a `puzzle` event; `challenges` in the account-deletion summary; option `--challenges-file`.
 - **2026-11 (prize challenges)**: the daily challenge is replaced. `GET /prize`, `GET /prize/history`, `POST /prize/start` replace the `/daily` endpoints; one solo prize per 12-hour window, played from your Almanac, locked below 100 elements; no scores, boards or attempts. `challenge` in the `snapshot` and the `challenge_done` event changed. Shared games open at 25 elements (`multiplayer.earned` is now the Almanac size). Streaks no longer pay hints. `prize_entries` replaces `daily_entries` after deleting an account. Options `--prizes-file`; `--multiplayer-unlock` is now an Almanac size.
 - **2026-11 (Almanac)**: shared-game combinations whose ingredients you already have join your Almanac (`almanac` event); `level` in `players`; `level`, `almanac_size` and `prizes` on `GET /solo`; one hint for each new level.

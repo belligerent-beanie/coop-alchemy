@@ -74,6 +74,12 @@ class Game(Stored):
     feats: list[str] = Field(default_factory=list)
 
 
+class Tent(Stored):
+    """What an account has done at the Nerd Council (nerds.py): articles shown to the nerds, and triple combinations made."""
+    submitted: dict[str, float] = Field(default_factory=dict)   # article element -> unix time it was shown
+    made: dict[str, float] = Field(default_factory=dict)        # triple result -> unix time it was made at the table
+
+
 class Almanac(Stored):
     complete: bool = False
     completed_at: float | None = None
@@ -85,6 +91,7 @@ class Almanac(Stored):
     hint_rewards: list[str] = Field(default_factory=list)          # daily-challenge rewards already paid
     prizes: dict[str, float] = Field(default_factory=dict)         # prize element -> unix time it was won
     level_paid: Count | None = None                                # the highest level that has paid its hint
+    tent: Tent | None = None                                       # the Nerd Council: pages held and triples made (they count towards size)
 
 
 class Profile(Stored):

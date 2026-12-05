@@ -318,6 +318,15 @@ async function loadAchievements() {
   } catch (_) { /* the rest of the page still works */ }
 }
 
+// ---- the tent: opens in the Almanac once a nerd has shown himself ----
+async function loadTent() {
+  try {
+    const t = await Auth.fetch("/tent/data");
+    $("tent-card").hidden = !t.unlocked;
+    if (t.unlocked) $("tent-count").textContent = `${t.totals.nerds} nerd${t.totals.nerds === 1 ? "" : "s"} met · ${t.totals.pages} page${t.totals.pages === 1 ? "" : "s"} held · ${t.totals.made} made`;
+  } catch (_) { /* no tent: the rest of the page still works */ }
+}
+
 // ---- solo mode ----
 async function loadSolo() {
   try {
@@ -334,6 +343,7 @@ async function loadSolo() {
     $("solo-hints-word").textContent = s.hints === 1 ? "hint" : "hints";
     $("start-here").hidden = s.found > 0;   // a player who has not found anything yet gets the big "Start playing" card
     paintMultiplayer(s.multiplayer);
+    loadTent();
     renderAchievements("achievements", "achievement-count", s.achievements);
     $("create-link").textContent = s.may_create ? "Create recipes" : "Create recipes 🔒";
     if (!s.may_create) $("create-blurb").textContent = "Finish Solo mode (find every element) to unlock a playground where you can invent new combinations and promote them to the admins.";

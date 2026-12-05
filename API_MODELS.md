@@ -22,6 +22,8 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `/solo/start` | (none) |
 | `/prize/start` | (none) |
 | `/races` | `goal` text or null |
+| `/tent/submit` | `nerd` text or null, `article` text or null |
+| `/tent/table` | `ingredients` list of text or null |
 | `/build/create` | `targets` list of text or null, `goal_count` whole number or null, `enable_solo_playbook` true/false or null, `starting_elements` list of text or null, `custom_elements` list of object or null, `custom_recipes` list of object or null, `limits` object or null, `proof_route` list of list of text or null, `allow_retry` true/false or null |
 | `/build/delete` | `id` text or null |
 | `/build/shared` | `id` text or null |

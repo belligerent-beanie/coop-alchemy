@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Tent · Co-op Alchemy</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/euler.css">
+  <link rel="stylesheet" href="/patches.css">
+  <script src="/static/look.js"></script>
+</head>
+<body class="home">
+  <main id="home">
+    <p><a href="/">← Home</a></p>
+    <h1><span class="tent-icon" role="img" aria-label="Tent icon (art to come)"></span> The Tent</h1>
+    <p class="muted">A circular table with a triangle on it, and a council of collectors around it. Show them something they love and
+      they give you a page from the Ancient Book of Triple Combos.</p>
+
+    <section id="locked" class="locked-card" hidden>
+      <h2>🔒 The tent is closed</h2>
+      <p id="locked-text">Somebody out there loves something you have not found yet. Keep exploring.</p>
+    </section>
+
+    <div id="open" hidden>
+      <section>
+        <h2>The Council</h2>
+        <ul id="nerds" class="nerds"></ul>
+        <p id="council-message" class="muted" role="status"></p>
+      </section>
+
+      <section>
+        <h2>The Ancient Table</h2>
+        <div id="table-wrap" class="table-wrap">
+          <svg id="table" viewBox="0 0 320 320" role="img" aria-label="A round table with a triangle, a square at the middle of each side, and a gilded square in the centre">
+            <circle cx="160" cy="160" r="150" class="t-wood"/>
+            <polygon points="160,38 265,220 55,220" class="t-triangle"/>
+            <rect id="slot-left" x="68" y="97" width="42" height="42" class="t-slot"/>
+            <rect id="slot-right" x="210" y="97" width="42" height="42" class="t-slot"/>
+            <rect id="slot-bottom" x="139" y="199" width="42" height="42" class="t-slot"/>
+            <rect id="slot-result" x="140" y="120" width="40" height="40" class="t-gilded"/>
+            <text id="text-left" x="89" y="125" class="t-text"></text>
+            <text id="text-right" x="231" y="125" class="t-text"></text>
+            <text id="text-bottom" x="160" y="227" class="t-text"></text>
+            <text id="text-result" x="160" y="148" class="t-text"></text>
+          </svg>
+        </div>
+        <div class="table-slots">
+          <label>Left square <select id="pick-left" class="element"></select></label>
+          <label>Right square <select id="pick-right" class="element"></select></label>
+          <label>Bottom square <select id="pick-bottom" class="element"></select></label>
+        </div>
+        <p class="home-links"><button type="button" id="try" class="btn">Try the table</button>
+          <span id="table-message" role="status"></span></p>
+      </section>
+
+      <section>
+        <h2>Pages you hold <span id="pages-count" class="muted"></span></h2>
+        <ul id="pages" class="tent-pages"></ul>
+      </section>
+
+      <section>
+        <h2>Your record</h2>
+        <ul id="record" class="tent-record"></ul>
+      </section>
+    </div>
+    <p id="tent-error" class="error" role="alert"></p>
+  </main>
+  <script src="/static/auth.js"></script>
+  <script src="/static/tent.js"></script>
+</body>
+</html>

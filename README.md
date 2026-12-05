@@ -281,6 +281,24 @@ daily challenge before they replaced it).
 - **Streak:** days in a row on which you won a prize (either window counts). Streaks from the daily challenge carried over.
 - A prize never offered comes first, then the one offered longest ago.
 
+### The Tent (Nerd Council)
+
+A solo feature, opened by owning a nerd's base element (the airplane nerd: owning **airplane**). In the tent a council of
+collectors sits at the **Ancient Table**: a circle with a triangle on it, a square at the midpoint of each side and a
+gilded square in the middle. The home page's Solo tab shows a Tent card once a nerd has appeared.
+
+- Make something a nerd loves (a flavour of his base element, such as airbus or fighter jet for the airplane nerd) and show it
+  to him. Nothing is used up. He hands you a **page** from the Ancient Book of Triple Combos: the result is hidden and one of
+  the three ingredients is shown. An article the council has not written a page for yet is not used up; come back later.
+- Put three **different** elements you own on the three midpoint squares and try the table. The right three make the result in
+  the gilded square. A wrong combination, or one whose page you do not hold, does nothing and costs nothing.
+- A triple result is made **only** at the table (never by a two-ingredient recipe), is never a prize and cannot go on a solo
+  board. It joins your Almanac and counts towards its size and level.
+- The nerds, their articles and the pages live in the private `nerds.json` (at most 5 nerds; format in `nerds.py`, design in
+  [DESIGN_nerd_council.md](DESIGN_nerd_council.md)). `validate_recipes.py` checks it.
+- The figures and the tent icon are plain placeholders until a designer supplies them: a picture for one nerd goes in
+  `static/nerds/<id>.svg`, and every other nerd uses `static/nerds/figure.svg`.
+
 ### The Almanac and levels
 
 Your **Almanac** is every element you have found plus the prizes you have won. It grows in Solo, from prize challenges, and in
@@ -380,6 +398,7 @@ python3 server.py [--host 0.0.0.0] [--port 8000]
 | `--challenges-file` | `challenges.json` next to `server.py` | The challenges players built and each player's saved play of them. |
 | `--daily-file` | `daily.json` next to `server.py` | The earlier daily challenge's file: streaks are carried over from it once, and deleted accounts are removed from it. |
 | `--profile-file` | `profiles.json` next to `server.py` | Each account's achievement counters and the achievements earned in shared games, prize challenges and races. |
+| `--nerds-file` | `nerds.json` next to a recipe file called `recipes.json` | The private Nerd Council (nerds, what they love, their pages of triple combinations), kept out of git like the recipe book. A broken file stops the start; without one there is no tent. |
 | `--pool-file` | `challenge_pool.json` next to a recipe file called `recipes.json` | The private pool of challenge prizes, kept out of git like the recipe book. A broken file stops the start; without one there are no prizes. |
 | `--solo-file` | `solo.json` next to `server.py` | Each account's solo-mode progress and whether it has found everything (which opens Create Recipes). |
 | `--snapshot-file` | `reload_snapshot.json` next to `server.py` | Where running games are parked during a reload. |

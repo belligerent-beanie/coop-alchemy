@@ -2,6 +2,8 @@
 recipes.json
 # elements taken out of the book, with the recipes that made them: as private as the book
 challenge_pool.json
+# the Nerd Council holds recipes (triple combinations): as private as the book
+nerds.json
 recipes.mmd
 recipes.svg
 recipes.html

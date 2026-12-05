@@ -993,3 +993,23 @@ body.guides-page { overflow: auto; }
 .guide-card button { justify-self: start; }
 .guide-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .guides-more .help-btn { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; border: 1px solid var(--line); border-radius: 4px; font-size: 0.85em; }
+
+/* ---- the tent (tent.html; the icon and the figures are placeholders until a designer draws them) ---- */
+.tent-icon { display: inline-block; width: 1.1em; height: 1.1em; border: 2px dashed var(--muted); border-radius: 4px; vertical-align: -0.15em; }
+.nerds { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.nerd { display: flex; gap: 14px; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.nerd-figure { flex: none; width: 48px; height: auto; }
+.nerd-speech { margin: 4px 0 8px; font-style: italic; }
+.nerd-articles { display: flex; flex-wrap: wrap; gap: 8px; }
+.table-wrap { max-width: 340px; margin: 8px auto; }
+.table-wrap svg { width: 100%; height: auto; display: block; }
+.t-wood { fill: var(--panel); stroke: var(--line); stroke-width: 3; }
+.t-triangle { fill: none; stroke: var(--muted); stroke-width: 2; }
+.t-slot { fill: var(--tile); stroke: var(--muted); stroke-width: 2; }
+.t-gilded { fill: #d9b44a; stroke: #a78428; stroke-width: 2; }
+.t-text { font-size: 22px; text-anchor: middle; dominant-baseline: central; }
+.table-slots { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 8px 0; }
+.table-slots label { display: grid; gap: 4px; font-size: 0.9rem; }
+.tent-pages, .tent-record { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tent-page { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.tent-page-hint { margin-top: 6px; }

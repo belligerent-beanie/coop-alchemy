@@ -79,7 +79,7 @@ class SoloStore:
         found = set((user.get("game") or {}).get("discovered", {}))
         if self.known_elements:
             found &= self.known_elements
-        return max(len(found), STARTING_SIZE) + len(user.get("prizes", {}))
+        return max(len(found), STARTING_SIZE) + len(user.get("prizes", {})) + len((user.get("tent") or {}).get("made", {}))
 
     def _pay_levels(self, user: dict[str, Any], size_before: int) -> None:
         """One hint for each level reached since the last one paid. An account from before levels starts where it is."""
@@ -121,7 +121,8 @@ class SoloStore:
                 user = self._user(self._load(), key) or {}
             except GameError:
                 return None
-            known = self._almanacs[key] = {*(user.get("game") or {}).get("discovered", {}), *user.get("prizes", {})}
+            known = self._almanacs[key] = {*(user.get("game") or {}).get("discovered", {}), *user.get("prizes", {}),
+                                           *(user.get("tent") or {}).get("made", {})}
         return known
 
     def almanac(self, username: str) -> dict[str, Any]:
@@ -172,6 +173,32 @@ class SoloStore:
             self._write(data, user)
             self._almanacs.pop(key, None)
             return new
+
+    def tent(self, username: str) -> dict[str, dict[str, int]]:
+        """{"submitted": {article: unix time}, "made": {triple result: unix time}} for the Nerd Council (empty for a new account)."""
+        with self._lock:
+            tent = (self._user(self._load(), username) or {}).get("tent") or {}
+            return {name: {k: int(v) for k, v in tent.get(name, {}).items()} for name in ("submitted", "made")}
+
+    def tent_add(self, username: str, kind: str, key: str) -> bool:
+        """Record an article shown ("submitted") or a triple made ("made"), written at once; True if it was new.
+
+        A triple result joins the Almanac and counts towards its size, so it may pay a level."""
+        if kind not in ("submitted", "made"):
+            raise ValueError(kind)
+        name = key_of(username)
+        with self._lock:
+            data = self._load()
+            user = self._user(data, username) or data["users"].setdefault(name, {"complete": False})
+            have = user.setdefault("tent", {}).setdefault(kind, {})
+            if key in have:
+                return False
+            before = self._size(user)
+            have[key] = int(self._clock())
+            self._pay_levels(user, before)
+            self._write(data, user)
+            self._almanacs.pop(name, None)
+            return True
 
     def flush(self) -> bool:
         """Write the finds waiting from shared games. Returns True if it wrote."""

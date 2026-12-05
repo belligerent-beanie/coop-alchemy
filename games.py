@@ -31,6 +31,7 @@ from challenges import UNLOCK_AT, Attempt, ChallengeError, Opening, open_challen
 from challenges import Challenge as ChallengeDefinition
 from custom import MAX_STORED, CustomStore
 from hints import find_element
+from nerds import NerdBook, TentError, check_submission, try_table, view as tent_view
 from pictures import PictureIndex
 from pool import PoolEntry
 from prizes import WINDOW_HOURS, PrizeStore, window_end
@@ -96,8 +97,10 @@ class GameRegistry:
                  profiles: ProfileStore | None = None,
                  max_per_account: int = 0,
                  pool: Mapping[str, PoolEntry] | None = None,
-                 custom: CustomStore | None = None) -> None:
+                 custom: CustomStore | None = None,
+                 nerds: NerdBook | None = None) -> None:
         self.book = book
+        self.nerds = nerds or NerdBook()   # the Nerd Council (nerds.py); empty: no tent
         self.pool = dict(pool or {})   # the challenge prizes (pool.py); empty: no prizes
         self.prizes = prizes or PrizeStore(None, self.pool)
         self.prizes.pool = self.pool
@@ -209,6 +212,59 @@ class GameRegistry:
         almanac = self.solo.almanac(username)
         return {**self.solo.status(username), "hints": self.solo.hints(username), "level": almanac["level"],
                 "almanac_size": almanac["size"], "prizes": len(almanac["prizes"])}
+
+    # ---- the Nerd Council -----------------------------------------------------------
+
+    def _describe(self, eid: str) -> dict[str, Any]:
+        """An element of the book, the pool or the council, as the tent shows it."""
+        entry = self.book.elements.get(eid) or self.pool.get(eid) or self.nerds.results.get(eid)
+        out: dict[str, Any] = {"id": eid, "label": getattr(entry, "label", eid), "emoji": getattr(entry, "emoji", "")}
+        url = self.pictures.url_for(eid) if self.pictures is not None else None
+        if url:
+            out["pic"] = url
+        return out
+
+    def _tent_view(self, username: str) -> dict[str, Any]:
+        record = self.solo.tent(username)
+        owned = self.solo.elements(username) | set(self.book.starters)
+        out = tent_view(self.nerds, owned, record["submitted"], record["made"], self._describe)
+        out["owned"] = [self._describe(e) for e in sorted(owned, key=str.casefold) if e in self.book.elements or e in self.pool or e in self.nerds.results]
+        return out
+
+    def tent_status(self, username: str) -> dict[str, Any]:
+        """The tent: whether it is open, the nerds met, the pages held, and the elements the player may put on the table."""
+        return self._tent_view(username)
+
+    def tent_submit(self, username: str, nerd: str, article: str) -> dict[str, Any]:
+        """Show an article to a nerd. A finished page is recorded and handed over; an article the council has not finished is not
+        used up, so it can be shown again once the page exists."""
+        with self._lock:
+            record = self.solo.tent(username)
+            owned = self.solo.elements(username) | set(self.book.starters)
+            try:
+                page = check_submission(self.nerds, owned, record["submitted"], nerd, article)
+            except TentError as exc:
+                raise GameError(exc.status, exc.message) from None
+            if page is None:
+                return {"page": False, "tent": self._tent_view(username)}
+            self.solo.tent_add(username, "submitted", article)
+            return {"page": True, "tent": self._tent_view(username)}
+
+    def tent_table(self, username: str, ingredients: list[str]) -> dict[str, Any]:
+        """Try three elements on the Ancient Table: {"made": the result or None, "new": bool, "tent": ...}."""
+        with self._lock:
+            record = self.solo.tent(username)
+            owned = self.solo.elements(username) | set(self.book.starters)
+            try:
+                found = try_table(self.nerds, owned, record["submitted"], record["made"], ingredients)
+            except TentError as exc:
+                raise GameError(exc.status, exc.message) from None
+            if found is None:
+                return {"made": None, "new": False, "tent": self._tent_view(username)}
+            result, new = found
+            if new:
+                self.solo.tent_add(username, "made", result)
+            return {"made": self._describe(result), "new": new, "tent": self._tent_view(username)}
 
     def overview(self) -> list[dict[str, Any]]:
         """Every running game for the administrator: its summary, its kind (game, prize or race) and whether it is private."""

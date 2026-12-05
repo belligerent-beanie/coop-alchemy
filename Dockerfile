@@ -31,5 +31,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
 # the daily backup and summary in /data. Options after "--" go to the server; docker-compose.yml's `command:` adds more.
 ENTRYPOINT ["python", "ops/supervise.py", "run", "--live-dir", "/app", "--data-dir", "/data", "--host", "0.0.0.0", "--port", "8000", \
             "--backups-dir", "/data/backups", "--summaries-dir", "/data/summaries", "--no-keep-awake", "--", \
-            "--recipes", "/data/recipes.json", "--elements-dir", "/data/elements", "--pool-file", "/data/challenge_pool.json"]
+            "--recipes", "/data/recipes.json", "--elements-dir", "/data/elements", "--pool-file", "/data/challenge_pool.json", "--nerds-file", "/data/nerds.json"]
 CMD []

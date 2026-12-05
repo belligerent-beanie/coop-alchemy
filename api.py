@@ -219,6 +219,15 @@ class DraftRecipe(DraftPair):
     name: str | None = None
 
 
+class TentSubmit(Request):
+    nerd: str | None = None
+    article: str | None = None
+
+
+class TentTable(Request):
+    ingredients: list[str] | None = None
+
+
 class Promote(ById):
     note: str | None = None
 
@@ -228,7 +237,7 @@ REQUESTS: dict[str, type[Request]] = {
     "/resend-verification": ResendVerification,
     "/account/change-password": ChangePassword, "/account/delete": DeleteAccount,
     "/games": CreateGame, "/games/resume": ById, "/solo/start": Empty,
-    "/prize/start": Empty, "/races": CreateRace,
+    "/prize/start": Empty, "/races": CreateRace, "/tent/submit": TentSubmit, "/tent/table": TentTable,
     "/build/create": BuildChallenge, "/build/delete": ById, "/build/shared": ById,
     "/c/<id>/play": Empty, "/c/<id>/report": ReportChallenge, "/ops/challenges/delete": ById,
     "/races/<id>/join": Empty, "/races/<id>/leave": Empty, "/races/<id>/start": Empty,

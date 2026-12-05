@@ -13,6 +13,8 @@ Warnings and notes (exit code 0):
   - repeated recipes that were cleaned up (identical repeats dropped, different
     results for the same pair merged into one combination)
   - dead ends: reachable elements that are never used as an ingredient
+A nerds.json next to the recipe file (the Nerd Council, see nerds.py) is checked too: its elements must exist and be reachable, and
+what a nerd loves or a page uses counts as used, so it is not reported as a dead end.
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ import sys
 from pathlib import Path
 
 from hints import find_element
+from nerds import find_nerd_problems
 from recipes import depths, find_problems, parse_recipes
 from state import TIME
 
@@ -53,8 +56,29 @@ def main(argv: list[str]) -> int:
         else:
             errors.append(f"orphan: no recipe produces {eid!r} and it is not a starter")
 
+    council_uses: set[str] = set()
+    nerds_path = path.with_name("nerds.json")
+    if path.name == "recipes.json" and nerds_path.is_file():
+        pool_path = path.with_name("challenge_pool.json")
+        try:
+            pool_names = [e["label"] for e in json.loads(pool_path.read_text(encoding="utf-8"))["elements"]] if pool_path.is_file() else []
+            council_data = json.loads(nerds_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            errors.append(f"cannot read the council or the pool next to {path.name}: {exc}")
+        else:
+            errors += [f"nerds.json: {p}" for p in find_nerd_problems(council_data, book, pool_names)]
+            for nerd in council_data.get("nerds", []):
+                for article in nerd.get("articles", []):
+                    council_uses.update([nerd.get("base"), article.get("element"), *(article.get("page") or {}).get("ingredients", [])])
+            council_uses.discard(None)
+            for name in sorted(n for n in council_uses if n in book.elements and n not in depth):
+                errors.append(f"nerds.json: {name!r} can never be obtained")
+            pending = [a["element"] for n in council_data.get("nerds", []) for a in n.get("articles", []) if not a.get("page")]
+            if pending:
+                print("NOTE    articles with no page yet (the council is still discussing them):", ", ".join(pending))
+
     warnings = [f"starter {s!r} is not used in any recipe" for s in book.starters if s not in used]
-    dead_ends = sorted(set(depth) - used)
+    dead_ends = sorted(set(depth) - used - council_uses)
 
     for message in errors:
         print("ERROR  ", message)

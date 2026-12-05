@@ -150,6 +150,7 @@ from namefilter import NameFilter
 from patches import PatchError, PatchStore
 from pictures import PictureIndex, slugify
 from pool import PoolError, load_pool
+from nerds import NerdsError, load_nerds
 from prizes import PrizeStore
 from profiles import ProfileStore, profile_loop
 from ratelimit import ACTION_BURST, ACTION_RATE, MOTION_BURST, MOTION_RATE, TokenBuckets
@@ -226,6 +227,14 @@ def too_late(body: Mapping[str, Any]) -> bool:
     without a stamp (an older page, a bot) is never late."""
     sent = body.get("sent")
     return isinstance(sent, (int, float)) and not isinstance(sent, bool) and stamp() - sent > ACTION_MAX_AGE_MS
+
+
+def default_nerds(recipes: str, named: str | None) -> Path | None:
+    """The nerds file to load. Like the pool, the private one belongs to the private book."""
+    if named:
+        return Path(named)
+    book = Path(recipes)
+    return book.with_name("nerds.json") if book.name == "recipes.json" else None
 
 
 def default_pool(recipes: str, named: str | None) -> Path | None:
@@ -762,6 +771,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.server.registry.prize_status(self._user()))
             elif path == "/prize/history":
                 self._json(200, self.server.registry.prize_history(self._user()))
+            elif path == "/tent":
+                self._static("tent.html")
+            elif path == "/tent/data":
+                self._json(200, self.server.registry.tent_status(self._user()))
             elif path == "/build":
                 self._static("build.html")
             elif path == "/build/data":
@@ -872,6 +885,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._read_json()
                 game = self.server.registry.start_prize(self._user())
                 self._json(200, {"id": game.slug, "url": f"/g/{game.slug}"})
+                return
+            if path == "/tent/submit":
+                body = self._read_json()
+                self._json(200, self.server.registry.tent_submit(self._user(), body.get("nerd") or "", body.get("article") or ""))
+                return
+            if path == "/tent/table":
+                body = self._read_json()
+                self._json(200, self.server.registry.tent_table(self._user(), body.get("ingredients") or []))
                 return
             if path.startswith(("/build/", "/c/")):
                 self._json(200, self._challenge_action(path, self._read_json()))
@@ -1747,6 +1768,9 @@ def main() -> int:
     parser.add_argument("--pool-file",
                         help="the private pool of challenge prizes (default: challenge_pool.json next to a recipe file called "
                              "recipes.json; without the file there are no prizes)")
+    parser.add_argument("--nerds-file",
+                        help="the private Nerd Council: the nerds, what they love and their pages of triple combinations (default: "
+                             "nerds.json next to a recipe file called recipes.json; without the file there is no tent)")
     parser.add_argument("--elements-dir", default=str(BASE_DIR / "static" / "elements"),
                         help="where the element pictures are kept, one <name>.png each (default: static/elements); like the recipe file, "
                              "they are not part of the git repository")
@@ -1862,8 +1886,14 @@ def main() -> int:
     except PoolError as exc:
         print(exc, file=sys.stderr)
         return 1
+    try:
+        nerds_file = default_nerds(args.recipes, args.nerds_file)
+        council = load_nerds(nerds_file, book, pool) if nerds_file is not None and nerds_file.is_file() else None
+    except NerdsError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     saves = SaveStore(args.saves_dir)
-    registry = GameRegistry(book, pool=pool, max_games=max(1, args.max_games), idle_seconds=args.idle_minutes * 60, saves=saves,
+    registry = GameRegistry(book, pool=pool, nerds=council, max_games=max(1, args.max_games), idle_seconds=args.idle_minutes * 60, saves=saves,
                             pictures=PictureIndex(Path(args.elements_dir), book),
                             visitors=VisitorPolicy(enabled=args.mr_alchemy == "on", chance=min(1.0, max(0.0, args.mr_alchemy_chance)),
                                                    min_seconds=max(0.0, args.mr_alchemy_min) * 60,

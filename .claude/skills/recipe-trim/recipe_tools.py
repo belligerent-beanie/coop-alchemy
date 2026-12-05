@@ -11,7 +11,7 @@ A plan is JSON:
      "difficulty": {"z": "extra hard"}}                                # optional tag written on a moved element's pool entry
 
 Without --write nothing is changed: it prints what would happen. --write refuses when elements would be stranded (unreachable) unless
---allow-stranded is given, and backs up recipes.json, categories.json and challenge_pool.json to _private-backup-2026-11-12/ first.
+--allow-stranded is given, and backs up recipes.json, categories.json, challenge_pool.json and nerds.json to _private-backup-2026-11-12/ first.
 Run with PYTHONIOENCODING=utf-8 on Windows (element names contain non-ASCII characters).
 """
 from __future__ import annotations
@@ -116,6 +116,19 @@ def report(root: Path, before: dict, after: dict) -> list[str]:
     print(f"stranded (unreachable): {stranded}")
     print(f"depth changed: {[(e, d0[e], d1[e]) for e in d1 if e in d0 and d0[e] != d1[e]][:40]}")
     print(f"newly terminal (lost their last use): {sorted((ing0 - ing1) & set(after['elements']))}")
+    # the Nerd Council (nerds.json) uses elements as a nerd's base, what he loves and a page's ingredients: they must stay obtainable
+    council = root / "nerds.json"
+    if council.exists():
+        used = set()
+        for nerd in json.loads(council.read_text(encoding="utf-8")).get("nerds", []):
+            used.add(nerd.get("base"))
+            for article in nerd.get("articles", []):
+                used.update([article.get("element"), *(article.get("page") or {}).get("ingredients", [])])
+        lost = sorted(e for e in used if e and e in before["elements"] and e not in d1)
+        gone = sorted(e for e in used if e and e not in after["elements"] and e in before["elements"])
+        if lost or gone:
+            print(f"nerds.json uses elements that would be lost or unreachable: {sorted(set(lost + gone))}")
+            stranded = stranded + [f"nerds.json:{e}" for e in sorted(set(lost + gone))]
     return stranded
 
 
@@ -125,7 +138,7 @@ def write(root: Path, plan: dict, after: dict, details: dict) -> None:
     label = date.today().isoformat()
     backup = root / BACKUPS
     backup.mkdir(exist_ok=True)
-    for name in ("recipes.json", "categories.json", "challenge_pool.json"):
+    for name in ("recipes.json", "categories.json", "challenge_pool.json", "nerds.json"):
         if (root / name).exists():
             shutil.copy2(root / name, backup / f"{Path(name).stem}-before-trim-{label}{Path(name).suffix}")
     before = load(root)
