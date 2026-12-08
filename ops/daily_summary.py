@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from ops import backup as backup_tools  # noqa: E402
+from safepaths import approved  # noqa: E402
 
 # (label, texts that identify the log line; any one will do). Lines look like
 # "2026-11-05 09:00:01,000 INFO    alchemy.auth     [r17 203.0.113.9] register ok, user sam"; older logs had no level or tag.
@@ -74,7 +75,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live-dir", default=str(backup_tools.default_live_dir()))
     parser.add_argument("--date", default=time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)))
     args = parser.parse_args(argv)
-    live = Path(args.live_dir)
+    try:
+        live = Path(approved(args.live_dir))
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     logs = sorted((live / "data").glob("live.log*"))
     text = render(args.date, summarise(logs, args.date), bool(logs))
     (live / "summaries").mkdir(parents=True, exist_ok=True)

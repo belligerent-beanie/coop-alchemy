@@ -165,6 +165,14 @@ class IconStore:
             raise GameError(500, "the icon could not be saved (see the server console)") from exc
         return name
 
+    def _png(self, name: str) -> str:
+        """The path of a stored PNG, refused (OSError) if the name would lead outside the icon files folder."""
+        folder = os.path.join(os.path.realpath(self.files), "")
+        path = os.path.realpath(os.path.join(folder, f"{name}.png"))
+        if not path.startswith(folder):
+            raise OSError(f"not an icon file name: {name!r}")
+        return path
+
     def _drop_file(self, name: str | None) -> None:
         if not name:
             return
@@ -172,7 +180,7 @@ class IconStore:
             self._memory_files.pop(name, None)
             return
         try:
-            (self.files / f"{name}.png").unlink()
+            os.unlink(self._png(name))
         except OSError:
             pass
 
@@ -183,7 +191,7 @@ class IconStore:
         if self.files is None:
             return self._memory_files.get(name)
         try:
-            return (self.files / f"{name}.png").read_bytes()
+            return Path(self._png(name)).read_bytes()
         except OSError:
             return None
 

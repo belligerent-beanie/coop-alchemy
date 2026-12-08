@@ -1,4 +1,4 @@
-"""Tests for the daily challenge: target picking, routes, scores, streaks, history, the weekly board, and challenge games.
+"""Tests for the daily challenge: target picking, routes, scores, streaks, history and challenge games. There are no boards.
 
 They use the bundled dummy test_recipes.json. In it water + fire = steam, air + steam = cloud, cloud + water = rain and
 cloud + rain = storm, so "steam", "cloud" and "storm" need 1, 2 and 4 elements.
@@ -120,24 +120,8 @@ class DailyStoreTests(unittest.TestCase):
             tiers = store.today()["tiers"]
             self.assertEqual(tiers["medium"], {"target": "cloud", "reference": 2})   # it became the medium tier
             self.assertEqual((store.best(DAY, "medium", "Ann"), store.attempts(DAY, "medium", "Ann")), (3, 2))
-            self.assertEqual(store.board(DAY, "easy"), [])                            # the others start empty
+            self.assertIsNone(store.best(DAY, "easy", "Ann"))                            # the others start empty
             self.assertEqual(set(json.loads(path.read_text())["days"][DAY]["tiers"]), set(TIERS))
-
-    def test_only_the_best_score_counts_and_ties_go_to_the_earlier_finisher(self) -> None:
-        store = seeded_store()
-        self.assertTrue(store.submit(DAY, "medium", "Ann", 5))
-        self.assertFalse(store.submit(DAY, "medium", "ann", 6))   # worse, and the same account whatever the capitals
-        self.assertFalse(store.submit(DAY, "medium", "Ann", 5))   # equal is not an improvement
-        self.assertTrue(store.submit(DAY, "medium", "Bob", 4))
-        self.assertTrue(store.submit(DAY, "medium", "Cy", 5))
-        self.assertTrue(store.submit(DAY, "medium", "Ann", 4))
-        self.assertEqual([(r["name"], r["score"]) for r in store.board(DAY, "medium")],
-                         [("Bob", 4), ("Ann", 4), ("Cy", 5)])
-        self.assertEqual(store.board(DAY, "easy"), [])             # every tier has its own board
-        self.assertEqual(store.best(DAY, "medium", "ANN"), 4)
-        self.assertIsNone(store.best(DAY, "medium", "Nobody"))
-        self.assertEqual(len(store.board(DAY, "medium", limit=2)), 2)
-        self.assertFalse(store.submit("2000-01-01", "medium", "Ann", 1))   # a day that was never opened
 
     def test_attempts_are_counted_per_account_tier_and_day_and_survive_a_restart(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -180,29 +164,12 @@ class DailyStoreTests(unittest.TestCase):
         days = store.history("Ann")
         self.assertEqual([d["date"] for d in days], [DAY, "2026-11-03"])      # newest first
         past = days[1]["tiers"]["easy"]
-        self.assertEqual((past["best"], past["winner"], past["players"]), (3, {"name": "Bob", "score": 2}, 2))
+        self.assertEqual(past["best"], 3)
         self.assertEqual(past["route"], ROUTES["medium"][2] and store.route("2026-11-03", "easy"))
         self.assertTrue(past["route"])
         self.assertEqual(days[0]["tiers"]["easy"]["route"], [])               # today's route is not given away
         self.assertIsNone(store.history("Bob")[0]["tiers"]["easy"]["best"])  # Bob has not played today
         self.assertEqual(len(store.history("Ann", limit=1)), 1)
-
-    def test_the_weekly_board(self) -> None:
-        store = DailyStore(None, BOOK, today=lambda: DAY)
-        put(store, "2026-11-01", "easy", {"Ann": (1, 1)}, reference=1)          # last week (a Sunday): not counted
-        put(store, "2026-11-02", "easy", {"Ann": (2, 1), "Bob": (1, 2)}, reference=1)
-        put(store, "2026-11-03", "medium", {"Ann": (2, 1)}, reference=2)
-        put(store, DAY, "hard", {"Ann": (8, 1), "Cy": (4, 1)}, reference=4)
-        week = store.week()
-        self.assertEqual(week["label"], "2026-11-02 to 2026-11-08")
-        # Ann: 100*1/2 + 100*2/2 + 100*4/8 = 50 + 100 + 50. Bob: 100. Cy: 100.
-        self.assertEqual(week["board"], [
-            {"name": "Ann", "points": 200, "days": 3, "finishes": 3},
-            {"name": "Bob", "points": 100, "days": 1, "finishes": 1},     # ties: more days, then name
-            {"name": "Cy", "points": 100, "days": 1, "finishes": 1},
-        ])
-        self.assertEqual(len(store.week(limit=2)["board"]), 2)
-        self.assertEqual(DailyStore(None, BOOK, today=lambda: "2026-12-30").week()["board"], [])
 
     def test_old_days_are_dropped(self) -> None:
         store = seeded_store()
@@ -217,7 +184,7 @@ class DailyStoreTests(unittest.TestCase):
             path = Path(tmp) / "daily.json"
             store = seeded_store(path)
             store.submit(DAY, "hard", "Ann", 6)
-            self.assertEqual(DailyStore(path, BOOK, today=lambda: DAY).board(DAY, "hard"), [{"name": "Ann", "score": 6}])
+            self.assertEqual(DailyStore(path, BOOK, today=lambda: DAY).best(DAY, "hard", "Ann"), 6)
 
     def test_a_damaged_file_is_reported_and_never_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -230,48 +197,6 @@ class DailyStoreTests(unittest.TestCase):
             with self.assertRaises(GameError) as err:
                 registry.start_daily("Ann", "easy")
             self.assertEqual(err.exception.status, 500)
-
-
-class HintRewardTests(unittest.TestCase):
-    """Finishing a daily challenge pays one solo hint when the streak, today included, is at least two days."""
-
-    def setUp(self) -> None:
-        self.store = seeded_store()
-        self.registry = GameRegistry(BOOK, max_games=5, daily=self.store)
-
-    def finish(self, tier: str, fresh: bool = False) -> list[tuple[str, Any]]:
-        game = self.registry.start_daily("Ann", tier, fresh=fresh)
-        player = game.join("Ann")
-        sub = game.subscribe(player.token)
-        assert sub
-        drain(sub)
-        for a, b, _ in ROUTES[tier][2]:
-            first = game.add_tile(player.token, a, 0.2, 0.2)
-            second = game.add_tile(player.token, b, 0.6, 0.6)
-            game.grab_tile(player.token, first["id"])
-            game.combine(player.token, second["id"], tile=first["id"], x=0.6, y=0.6)
-        return drain(sub)
-
-    def reward(self, events: list[tuple[str, Any]]) -> Any:
-        done = [data for name, data in events if name == "challenge_done"]
-        return done[0].get("hint_reward") if done else "no event"
-
-    def test_a_first_day_pays_nothing(self) -> None:
-        self.assertIsNone(self.reward(self.finish("easy")))
-        self.assertEqual(self.registry.solo.hints("Ann"), 3)
-
-    def test_a_streak_of_two_days_pays_one_hint_per_challenge_per_day(self) -> None:
-        put(self.store, "2026-11-03", "easy", {"Ann": (1, 5)})            # she played yesterday
-        self.assertEqual(self.reward(self.finish("easy")), {"earned": 1, "hints": 4})
-        self.assertEqual(self.registry.solo.hints("Ann"), 4)
-        self.assertIsNone(self.reward(self.finish("easy", fresh=True)))   # playing the same challenge again pays nothing
-        self.assertEqual(self.reward(self.finish("medium")), {"earned": 1, "hints": 5})   # another challenge does
-        self.assertEqual(self.registry.solo.hints("Ann"), 5)
-
-    def test_a_missed_day_breaks_the_streak(self) -> None:
-        put(self.store, "2026-11-02", "easy", {"Ann": (1, 5)})            # two days ago, nothing yesterday
-        self.assertIsNone(self.reward(self.finish("easy")))
-        self.assertEqual(self.registry.solo.hints("Ann"), 3)
 
 
 class ChallengeGameTests(unittest.TestCase):
@@ -297,16 +222,20 @@ class ChallengeGameTests(unittest.TestCase):
     def test_finding_the_target_scores_the_elements_discovered(self) -> None:
         self.make(self.game, self.ann, "water", "fire")
         self.assertFalse(self.game.finished)
-        self.assertEqual(self.store.board(DAY, "medium"), [])
+        self.assertIsNone(self.store.best(DAY, "medium", "Ann"))
         self.make(self.game, self.ann, "air", "steam")
         self.assertTrue(self.game.finished)
         events = drain(self.sub)
-        done = [data for name, data in events if name == "challenge_done"]
+        done = [data for name, data in events if name == "daily_done"]
         self.assertEqual(len(done), 1)
         self.assertEqual((done[0]["score"], done[0]["reference"], done[0]["target"]["id"]), (2, 2, "cloud"))
-        self.assertEqual(names(events)[-1], "challenge_done")      # after the discovery announcements
-        self.assertEqual(self.store.board(DAY, "medium"), [{"name": "Ann", "score": 2}])
-        self.assertEqual(self.store.board(DAY, "easy"), [])         # it counted for its own tier only
+        self.assertEqual(names(events)[-1], "daily_done")      # after the discovery announcements
+        self.assertEqual(self.store.best(DAY, "medium", "Ann"), 2)
+        self.assertIsNone(self.store.best(DAY, "easy", "Ann"))         # it counted for its own tier only
+
+    def test_a_daily_win_does_not_count_as_a_prize(self) -> None:
+        self.finish_medium(self.game, self.ann)
+        self.assertNotIn("daily_done", self.registry.profiles.counters("Ann"))
 
     def test_detours_cost_points(self) -> None:
         self.make(self.game, self.ann, "water", "earth")     # mud: not on the route
@@ -321,7 +250,7 @@ class ChallengeGameTests(unittest.TestCase):
         with self.assertRaises(GameError) as err:
             self.game.combine(self.ann.token, second["id"], tile=first["id"])
         self.assertEqual(err.exception.status, 409)
-        self.assertEqual(self.store.board(DAY, "medium"), [{"name": "Ann", "score": 2}])
+        self.assertEqual(self.store.best(DAY, "medium", "Ann"), 2)
 
     def test_a_challenge_is_a_plain_puzzle(self) -> None:
         with self.assertRaises(GameError) as err:
@@ -330,9 +259,9 @@ class ChallengeGameTests(unittest.TestCase):
         with self.assertRaises(GameError):
             self.game.genie_use(self.ann.token, "water")
         snapshot = self.game._snapshot(self.ann)
-        target = snapshot["challenge"].pop("target")
+        target = snapshot["daily"].pop("target")
         self.assertEqual(target["id"], "cloud")
-        self.assertEqual(snapshot["challenge"], {"date": DAY, "tier": "medium", "reference": 2, "starters": 4, "done": None})
+        self.assertEqual(snapshot["daily"], {"date": DAY, "tier": "medium", "reference": 2, "starters": 4, "done": None})
         self.assertEqual(snapshot["genie"], {"available": False})
 
     def test_it_is_private_and_not_a_normal_game(self) -> None:
@@ -352,7 +281,7 @@ class ChallengeGameTests(unittest.TestCase):
         self.assertEqual(self.registry.end(self.game.slug, self.ann.token, save=False), {"saved": False})
 
     def test_tiers_are_separate_attempts(self) -> None:
-        self.assertEqual(self.game.challenge.tier, "medium")        # type: ignore[union-attr]
+        self.assertEqual(self.game.daily.tier, "medium")        # type: ignore[union-attr]
         easy = self.registry.start_daily("Ann", "easy")
         self.assertIsNot(easy, self.game)
         self.assertIs(self.registry.get(self.game.slug), self.game)  # starting another tier drops nothing
@@ -413,26 +342,23 @@ class ChallengeGameTests(unittest.TestCase):
             registry.start_daily("Ann", "easy", fresh=True)
         day["value"] = "2026-11-05"
         game = registry.start_daily("Ann", "easy", fresh=True)
-        assert game.challenge is not None
-        self.assertEqual((game.challenge.date, store.attempts("2026-11-05", "easy", "Ann")), ("2026-11-05", 1))
+        assert game.daily is not None
+        self.assertEqual((game.daily.date, store.attempts("2026-11-05", "easy", "Ann")), ("2026-11-05", 1))
 
     def test_status_for_the_home_page(self) -> None:
         status = self.registry.daily_status("Ann")
         self.assertEqual((status["date"], status["attempts_max"]), (DAY, MAX_ATTEMPTS))
         self.assertEqual([t["tier"] for t in status["tiers"]], list(TIERS))
         medium = status["tiers"][1]
-        self.assertEqual((medium["target"]["id"], medium["reference"], medium["best"], medium["board"], medium["attempts_used"],
-                          medium["running"], medium["route"]), ("cloud", 2, None, [], 1, f"/g/{self.game.slug}", None))
+        self.assertEqual((medium["target"]["id"], medium["reference"], medium["best"], medium["attempts_used"],
+                          medium["running"], medium["route"]), ("cloud", 2, None, 1, f"/g/{self.game.slug}", None))
         self.assertEqual(status["streak"], {"current": 0, "best": 0})
-        self.assertEqual(status["week"]["board"], [])
         self.finish_medium(self.game, self.ann)
         status = self.registry.daily_status("Ann")
         medium = status["tiers"][1]
         self.assertEqual((medium["best"], medium["running"]), (2, None))          # finished: nothing to continue
-        self.assertEqual(medium["board"], [{"name": "Ann", "score": 2}])
         self.assertIsNone(medium["route"])                                        # attempts are left, so no route yet
         self.assertEqual(status["streak"], {"current": 1, "best": 1})
-        self.assertEqual(status["week"]["board"], [{"name": "Ann", "points": 100, "days": 1, "finishes": 1}])
         self.assertEqual(self.registry.daily_status("Bob")["tiers"][1]["best"], None)
 
     def test_the_route_is_shown_only_once_the_tier_cannot_be_played_any_more(self) -> None:
@@ -469,7 +395,7 @@ class ChallengeGameTests(unittest.TestCase):
         today = data["days"][0]["tiers"]["medium"]
         self.assertEqual((today["target"]["label"], today["route"]), ("Cloud", []))
         past = data["days"][1]["tiers"]["easy"]
-        self.assertEqual((past["winner"], past["best"], len(past["route"])), ({"name": "Bob", "score": 2}, None, 2))
+        self.assertEqual((past["best"], len(past["route"])), (None, 2))
 
     def test_a_reload_keeps_the_attempt_its_tier_and_its_result(self) -> None:
         self.make(self.game, self.ann, "water", "fire")
@@ -479,14 +405,14 @@ class ChallengeGameTests(unittest.TestCase):
         registry = GameRegistry(BOOK, daily=store)
         self.assertEqual(registry.live_restore(saved), 2)
         game = registry.get(self.game.slug)
-        assert game is not None and game.challenge is not None
-        self.assertEqual((game.challenge.tier, game.challenge.target, game.challenge.reference, game.finished),
+        assert game is not None and game.daily is not None
+        self.assertEqual((game.daily.tier, game.daily.target, game.daily.reference, game.finished),
                          ("medium", "cloud", 2, False))
-        self.assertEqual(registry.get(hard.slug).challenge.tier, "hard")                    # type: ignore[union-attr]
+        self.assertEqual(registry.get(hard.slug).daily.tier, "hard")                    # type: ignore[union-attr]
         self.assertEqual(registry.list(), [])
         player = game.authorize(self.ann.token)                                             # the same login token still works
         self.make(game, player, "air", "steam")
-        self.assertEqual(store.board(DAY, "medium"), [{"name": "Ann", "score": 2}])          # the restored game reports in
+        self.assertEqual(store.best(DAY, "medium", "Ann"), 2)          # the restored game reports in
         again = GameRegistry(BOOK, daily=seeded_store())
         again.live_restore(json.loads(json.dumps(registry.live_export())))
         restored = again.get(self.game.slug)
@@ -495,8 +421,8 @@ class ChallengeGameTests(unittest.TestCase):
 
     def test_a_normal_game_is_unaffected(self) -> None:
         normal = self.registry.create("Normal")
-        self.assertIsNone(normal.challenge)
-        self.assertIsNone(normal._snapshot(normal.join("Zed"))["challenge"])
+        self.assertIsNone(normal.daily)
+        self.assertIsNone(normal._snapshot(normal.join("Zed"))["daily"])
         self.assertFalse(normal.finished)
 
 
@@ -527,7 +453,7 @@ class DailyEndpointTests(unittest.TestCase):
         medium = data["tiers"][1]
         self.assertEqual((medium["target"]["id"], medium["reference"], medium["best"], medium["running"],
                           medium["attempts_used"], medium["route"]), ("cloud", 2, None, None, 0, None))
-        self.assertEqual(set(data), {"date", "attempts_max", "streak", "tiers", "week"})
+        self.assertEqual(set(data), {"date", "attempts_max", "streak", "tiers"})
 
         status, started = call(self.port, "POST", "/daily/start", {"tier": "medium"}, headers=ann)
         self.assertEqual(status, 200)
@@ -557,15 +483,12 @@ class DailyEndpointTests(unittest.TestCase):
             return self.post(ann, slug, token, "/combine", a=first["id"], b=second["id"], x=0.6, y=0.6)
 
         self.assertEqual(combine("water", "fire")[0], 200)
-        self.assertEqual(call(self.port, "GET", "/daily", headers=ann)[1]["tiers"][1]["board"], [])
         self.assertEqual(combine("air", "steam")[0], 200)
         data = call(self.port, "GET", "/daily", headers=ann)[1]
         medium = data["tiers"][1]
-        self.assertEqual((medium["best"], medium["running"], medium["board"]), (2, None, [{"name": "DailyAnn", "score": 2}]))
+        self.assertEqual((medium["best"], medium["running"]), (2, None))
         self.assertEqual(data["streak"]["current"], 1)
-        self.assertEqual(data["week"]["board"][0], {"name": "DailyAnn", "points": 100, "days": 1, "finishes": 1})
         self.assertEqual(combine("water", "earth")[0], 409)                                    # the attempt is over
-        self.assertEqual(call(self.port, "GET", "/daily", headers=bob)[1]["tiers"][1]["board"], medium["board"])
         status, history = call(self.port, "GET", "/daily/history", headers=ann)
         self.assertEqual(status, 200)
         self.assertEqual(history["days"][0]["date"], DAY)

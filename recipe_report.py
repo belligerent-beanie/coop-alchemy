@@ -18,6 +18,7 @@ from pathlib import Path
 
 from hints import find_element
 from recipes import depths, find_problems, parse_recipes
+from safepaths import approved
 from state import TIME
 
 # (text found in a structural message, suggested change)
@@ -103,7 +104,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("-o", "--output", help="also write the report to this file")
     args = parser.parse_args(argv[1:])
     try:
-        data = json.loads(Path(args.recipes).read_text(encoding="utf-8"))
+        data = json.loads(Path(approved(args.recipes)).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"ERROR cannot read {args.recipes}: {exc}")
         return 1
@@ -112,7 +113,7 @@ def main(argv: list[str]) -> int:
     print(text)
     if args.output:
         try:
-            Path(args.output).write_text(text, encoding="utf-8")
+            Path(approved(args.output)).write_text(text, encoding="utf-8")
         except OSError as exc:
             print(f"cannot write {args.output}: {exc}", file=sys.stderr)
             return 1

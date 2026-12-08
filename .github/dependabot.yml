@@ -1,4 +1,4 @@
-# The game has no third-party Python packages (requirements.txt is empty), so only the CI tooling is kept current.
+# Keeps the actions, the CI tooling and the game's own packages (requirements.txt) current.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -10,5 +10,8 @@ updates:
     schedule:
       interval: weekly
     groups:
+      game:
+        patterns: ["pydantic*", "annotated-types", "typing-*"]
       dev-tooling:
         patterns: ["*"]
+        exclude-patterns: ["pydantic*", "annotated-types", "typing-*"]

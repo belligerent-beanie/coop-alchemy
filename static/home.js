@@ -44,7 +44,7 @@ async function refresh() {
     const data = await Auth.fetch("/games");
     paintMultiplayer(data.multiplayer);
     maxGames = data.max_games;
-    const games = data.games.filter((g) => !g.private);  // your daily challenge attempt is not a game to join
+    const games = data.games.filter((g) => !g.private);  // your prize run is not a game to join
     running = games.length;
     const recent = games.filter((g) => g.recent);
     $("recent").replaceChildren(...recent.map((g) => card(g, "Rejoin")));
@@ -72,7 +72,7 @@ $("new-game").addEventListener("submit", async (e) => {
     location.href = data.url;
   } catch (err) {
     $("create-error").textContent = err.message;
-    refresh();
+    void refresh();
   }
 });
 
@@ -114,10 +114,7 @@ async function loadSaved() {
   } catch (_) { /* shown again on the next refresh */ }
 }
 
-// ---- the daily challenge ----
-
-const openBoards = new Set();   // difficulties whose "Today's best" list is open: kept across refreshes
-let dailyData = null;
+// ---- the prize challenge ----
 
 const nameOf = (el) => `${el.emoji} ${el.label}`.trim();
 
@@ -128,145 +125,84 @@ function el(tag, className = "", text = "") {
   return node;
 }
 
-function routeList(route, heading) {
-  const box = el("div", "route");
-  box.append(el("h4", "", heading));
-  const list = el("ol");
-  list.append(...route.map(routeItem));
-  box.append(list);
-  return box;
-}
-
-function tierBlock(d, t) {
-  const info = TIER_INFO[t.tier];
-  const left = d.attempts_max - t.attempts_used;
+/** This window's prize: locked (with progress), or the target, how hard it is, and a way in. */
+function prizeCard(p) {
   const box = el("div", "tier");
-
+  if (!p.available) {
+    box.append(el("p", "muted", "No prize is offered right now."));
+    return box;
+  }
+  if (!p.unlocked) {
+    const bar = el("div", "journal-bar");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-label", "Almanac size towards prize challenges");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", String(p.needed));
+    bar.setAttribute("aria-valuenow", String(p.almanac_size));
+    const fill = el("div");
+    fill.style.width = `${Math.min(100, (p.almanac_size / p.needed) * 100)}%`;
+    bar.append(fill);
+    box.append(el("p", "", `🔒 Prize challenges open at ${p.needed} elements in your Almanac. It holds ${p.almanac_size}.`), bar);
+    return box;
+  }
   const head = el("div", "tier-head");
-  head.append(el("strong", "", `${info.icon} ${info.label}`), el("span", "tier-target", nameOf(t.target)));
-  const meta = el("p", "muted", [
-    `A good route unlocks ${t.reference} elements.`,
-    t.best === null ? "Not finished yet." : `Your best: ${t.best}.`,
-    left > 0 ? `${left} of ${d.attempts_max} attempts left.` : "No attempts left.",
-  ].join(" "));
-
+  head.append(el("strong", "tier-target", nameOf(p.target)));
+  if (p.colour) head.append(difficultyFace(p.colour));
+  const closes = `Closes in ${timeLeft(p.closes_in)}.`;
+  const note = p.won ? `You won this one ✓ The next prize opens in ${timeLeft(p.closes_in)}.`
+    : p.colour ? closes : `Out of reach for now: find more elements. ${closes}`;
   const row = el("p", "home-links");
-  const play = el("button", "btn", t.running ? "Continue" : left <= 0 ? "No attempts left" : t.best === null ? "Play" : "Play again");
+  const play = el("button", "btn", p.won ? "Won" : p.running ? "Continue" : "Play");
   play.type = "button";
-  play.disabled = !t.running && left <= 0;
-  play.addEventListener("click", () => startDaily(t.tier, false));
+  play.disabled = p.won || (!p.running && !p.colour);
+  play.addEventListener("click", startPrize);
   row.append(play);
-  if (t.running) {
-    const again = el("button", "btn", "Start over");
-    again.type = "button";
-    again.disabled = left <= 0;
-    again.title = left > 0 ? "Drop this attempt and start a new one (uses an attempt)" : "No attempts left today";
-    again.addEventListener("click", () => startDaily(t.tier, true));
-    row.append(again);
-  }
-  if (!t.route) {
-    const reveal = el("button", "link", "Give up and show the route");
-    reveal.type = "button";
-    reveal.addEventListener("click", () => revealRoute(t.tier));
-    row.append(reveal);
-  }
-
-  const board = el("details", "tier-board");
-  board.dataset.tier = t.tier;
-  board.open = openBoards.has(t.tier);
-  board.addEventListener("toggle", () => (board.open ? openBoards.add(t.tier) : openBoards.delete(t.tier)));
-  board.append(el("summary", "", "Today's best"));
-  if (t.board.length) {
-    const list = el("ol", "daily-board");
-    list.append(...t.board.map((r) => {
-      const li = el("li", r.name.toLowerCase() === Auth.user().toLowerCase() ? "me" : "", `${r.name}: ${r.score} elements`);
-      return li;
-    }));
-    board.append(list);
-  } else {
-    board.append(el("p", "muted", "Nobody has finished this one yet."));
-  }
-
-  box.append(head, meta, row, board);
-  if (t.route) box.append(routeList(t.route, `Reference route (${t.reference} elements)`));
+  box.append(head, el("p", "muted", note), row);
   return box;
 }
 
-async function loadDaily() {
+async function loadPrize() {
   try {
-    const d = await Auth.fetch("/daily");
-    dailyData = d;
-    $("daily").hidden = false;
-    $("daily-date").textContent = d.date;
-    const streak = $("daily-streak");
-    streak.hidden = d.streak.current < 1;
-    streak.textContent = `🔥 ${d.streak.current}-day streak` + (d.streak.best > d.streak.current ? ` (best ${d.streak.best})` : "");
-    $("daily-tiers").replaceChildren(...d.tiers.map((t) => tierBlock(d, t)));
-    $("daily-share").disabled = d.tiers.every((t) => t.best === null);
-    $("week-label").textContent = d.week.label;
-    $("week-board").replaceChildren(...d.week.board.map((r) => el(
-      "li", r.name.toLowerCase() === Auth.user().toLowerCase() ? "me" : "",
-      `${r.name}: ${r.points} points (${r.finishes} finished over ${r.days} day${r.days === 1 ? "" : "s"})`)));
-    $("week-empty").hidden = d.week.board.length > 0;
-    $("daily-error").textContent = "";
+    const p = await Auth.fetch("/prize");
+    $("prize").hidden = false;
+    const streak = $("prize-streak");
+    streak.hidden = p.streak.current < 1;
+    streak.textContent = `🔥 ${p.streak.current}-day streak` + (p.streak.best > p.streak.current ? ` (best ${p.streak.best})` : "");
+    $("prize-card").replaceChildren(prizeCard(p));
+    $("prize-history").hidden = !p.unlocked;
+    $("prize-error").textContent = "";
   } catch (_) { /* the section stays as it was; the next refresh tries again */ }
 }
 
-async function startDaily(tier, fresh) {
-  $("daily-error").textContent = "";
+async function startPrize() {
+  $("prize-error").textContent = "";
   try {
-    location.href = (await Auth.fetch("/daily/start", { tier, fresh })).url;
+    location.href = (await Auth.fetch("/prize/start", {})).url;
   } catch (err) {
-    $("daily-error").textContent = err.message;
-    loadDaily();
+    $("prize-error").textContent = err.message;
+    void loadPrize();
   }
 }
 
-async function revealRoute(tier) {
-  const label = TIER_INFO[tier].label.toLowerCase();
-  if (!window.confirm(`Show the reference route for today's ${label} challenge?\n\nThis uses up your remaining ${label} attempts for today.`)) return;
-  try {
-    await Auth.fetch("/daily/reveal", { tier });
-  } catch (err) {
-    $("daily-error").textContent = err.message;
-  }
-  loadDaily();
-}
-
-$("daily-share").addEventListener("click", async () => {
-  if (!dailyData) return;
-  const lines = dailyData.tiers.map((t) => resultLine(t.tier, t.best, t.reference));
-  const ok = await copyText(shareText(dailyData.date, lines, dailyData.streak.current));
-  $("daily-share-msg").textContent = ok ? "Copied! Paste it to your friends." : "Could not copy on this page.";
-  setTimeout(() => { $("daily-share-msg").textContent = ""; }, 4000);
-});
-
-// Past days load when the list is first opened (and each time it is opened again).
-function historyDay(day) {
+// Past prizes load when the list is first opened (and each time it is opened again).
+function historyEntry(entry) {
   const box = el("details", "hist-day");
-  const marks = Object.entries(day.tiers).map(([tier, t]) => `${TIER_INFO[tier].icon} ${t.best === null ? "–" : t.best}`);
-  box.append(el("summary", "", `${day.date} · ${marks.join(" · ")}`));
-  for (const [tier, t] of Object.entries(day.tiers)) {
-    const info = TIER_INFO[tier];
-    const winner = t.winner ? `${t.winner.name} (${t.winner.score})` : "nobody";
-    box.append(el("p", "hist-line", `${info.icon} ${info.label}: ${nameOf(t.target)}. Reference ${t.reference}. You: ${t.best === null ? "not finished" : t.best}. Best: ${winner}.`));
-    if (t.route.length) {
-      const route = el("details", "hist-route");
-      route.append(el("summary", "", "Reference route"));
-      const list = el("ol");
-      list.append(...t.route.map(routeItem));
-      route.append(list);
-      box.append(route);
-    }
+  const [day, half] = entry.window.split("T");
+  box.append(el("summary", "", `${day} ${half === "00" ? "morning" : "afternoon"} · ${nameOf(entry.target)} · ${entry.won ? "won ✓" : "not won"}`));
+  if (entry.route.length) {
+    box.append(el("p", "hist-line", "One way to make it from the starting elements (Time comes free at 100):"));
+    const list = el("ol");
+    list.append(...entry.route.map(routeItem));
+    box.append(list);
   }
   return box;
 }
 
-$("daily-history").addEventListener("toggle", async () => {
-  if (!$("daily-history").open) return;
+$("prize-history").addEventListener("toggle", async () => {
+  if (!$("prize-history").open) return;
   try {
-    const data = await Auth.fetch("/daily/history");
-    $("history-body").replaceChildren(...(data.days.length ? data.days.map(historyDay) : [el("p", "muted", "No past days yet.")]));
+    const data = await Auth.fetch("/prize/history");
+    $("history-body").replaceChildren(...(data.windows.length ? data.windows.map(historyEntry) : [el("p", "muted", "No past prizes yet.")]));
   } catch (err) {
     $("history-body").textContent = err.message;
   }
@@ -297,7 +233,7 @@ async function loadRaces() {
             location.href = `/race/${r.id}`;
           } catch (err) {
             $("race-error").textContent = err.message;
-            loadRaces();
+            void loadRaces();
           }
         });
         item.append(" ", join);
@@ -318,12 +254,13 @@ $("race-form").addEventListener("submit", async (event) => {
   }
 });
 
-loadRaces();
+void loadRaces();
 Net.poll(loadRaces, POLL_MS);
 window.addEventListener("pageshow", loadRaces);
 
-loadDaily();
-Net.poll(loadDaily, 15000);
+void loadPrize();
+Net.poll(loadPrize, 30000);
+window.addEventListener("pageshow", loadPrize);
 
 /** The profile card: the player's own numbers, with nothing to compare them against. */
 async function loadProfile() {
@@ -343,7 +280,7 @@ async function loadProfile() {
       tile(s.shared_finds, "elements found with others"),
       tile(s.shared_games, "games with others"),
       tile(p.solo.total ? `${p.solo.found} / ${p.solo.total}` : "0", "found in Solo"),
-      tile(s.daily_done, s.best_streak ? `daily challenges (best run ${s.best_streak})` : "daily challenges"),
+      tile(s.daily_done, s.best_streak ? `prizes won (best run ${s.best_streak})` : "prizes won"),
       tile(s.races_done, s.race_wins ? `races (${s.race_wins} won)` : "races"),
       tile(`${p.achievements.earned} / ${p.achievements.total}`, "achievements"),
     );
@@ -386,7 +323,8 @@ async function loadSolo() {
   try {
     const s = await Auth.fetch("/solo");
     $("solo").hidden = false;
-    $("solo-count").textContent = s.total ? `${s.found} / ${s.total} found${s.complete ? " ✓" : ""}` : "";
+    $("solo-count").textContent = [s.total ? `${s.found} / ${s.total} found${s.complete ? " ✓" : ""}` : "",
+      s.level ? `Almanac level ${s.level}${s.prizes ? ` · ${s.prizes} prize${s.prizes === 1 ? "" : "s"}` : ""}` : ""].filter(Boolean).join(" · ");
     $("solo-bar-fill").style.width = s.total ? `${Math.min(100, (s.found / s.total) * 100)}%` : "0%";
     const bar = document.querySelector("#solo .journal-bar");
     bar.setAttribute("aria-valuemax", String(s.total || 1));
@@ -428,15 +366,14 @@ function paintMultiplayer(mp) {
 for (const button of document.querySelectorAll("[data-goto]")) {
   button.addEventListener("click", () => showHomeTab(button.dataset.goto));   // the address stays as it is: a click is not a new page
 }
-loadSolo();
-loadAchievements();
-loadProfile();
+void loadSolo();
+void loadAchievements();
+void loadProfile();
 Net.poll(loadProfile, 30000);
-window.addEventListener("pageshow", () => { loadSolo(); loadAchievements(); loadProfile(); });
-window.addEventListener("pageshow", loadDaily);  // coming back with the browser's back button
+window.addEventListener("pageshow", () => { void loadSolo(); void loadAchievements(); void loadProfile(); });
 
-refresh();
-loadSaved();
+void refresh();
+void loadSaved();
 Net.poll(refresh, POLL_MS);
 Net.poll(loadSaved, 15000); // a game that is resumed or expires drops off the list
 
@@ -517,7 +454,7 @@ async function loadAdmin() {
     $("admin-pending").hidden = waiting === 0;
   } catch (_) { /* the link just stays hidden */ }
 }
-loadAdmin();
+void loadAdmin();
 Net.poll(loadAdmin, 30000);
 
 // ---- the three ways to play: Solo, Multiplayer, Challenges ----

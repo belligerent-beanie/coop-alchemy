@@ -8,7 +8,7 @@ Every pull request runs the checks below. Merging to `main` is blocked until the
 | **Tests** | `run_tests.py` under `coverage`. Tests that need the private recipe book skip themselves when it is absent (as it is in CI). | `.github/workflows/ci.yml` |
 | **SonarQube** | Deeper analysis: cognitive complexity, duplication, security hotspots, and a quality gate on new code. Imports the Ruff report and the coverage report. | `sonar-project.properties`, `.github/workflows/ci.yml` |
 | **CodeQL** | GitHub's semantic security scan (data flows such as input reaching a file path or a command), Python and JavaScript. | `.github/workflows/codeql.yml` |
-| **Dependabot** | Keeps the GitHub Actions and the dev tooling current. The game itself has no third-party packages. | `.github/dependabot.yml` |
+| **Dependabot** | Keeps the GitHub Actions, the dev tooling and the game's own packages (`requirements.txt`) current. | `.github/dependabot.yml` |
 
 ## One rule: Ruff and SonarQube must agree
 
@@ -37,7 +37,7 @@ Decisions made so far, and why:
 CI never runs code it has not pinned exactly:
 
 - **Actions are pinned to a full commit SHA**, with the version in a comment (`actions/checkout@<sha> # v4.4.0`). A tag such as `@v4` can be moved to different code by whoever controls the action's repository; a SHA cannot. Dependabot still updates them, rewriting the SHA and the comment together.
-- **CI's Python tools are hash-locked** in `requirements-ci.txt` and installed with `pip install --require-hashes --only-binary :all:`. pip refuses any file whose hash is not listed, and installs wheels only, so no package's setup script runs on the runner. `requirements-dev.txt` adds pre-commit on top for local use.
+- **CI's Python tools are hash-locked** in `requirements-ci.txt` and installed with `pip install --require-hashes --only-binary :all:`. pip refuses any file whose hash is not listed, and installs wheels only, so no package's setup script runs on the runner. The game's own packages are locked the same way in `requirements.txt`, which the tests job installs too. `requirements-dev.txt` adds pre-commit on top for local use.
 
 When adding an action or a CI tool, pin it the same way, or SonarQube flags it (rules S7637, S8541, S8544) and the quality gate fails.
 
