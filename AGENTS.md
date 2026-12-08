@@ -14,7 +14,7 @@ SonarQube finding ──(daily)──▶ GitHub issue ──(you add `agent`)─
 | Step | Workflow | What it does |
 |---|---|---|
 | Findings → issues | `.github/workflows/sonar-issues.yml` (daily, or *Run workflow*) | `ops/sonar_issues.py` groups the open findings on main by rule and file, opens up to 15 new issues a run (most severe first), labelled `sonar` plus one of `sonar:small-fix`, `sonar:likely-false-positive`, `sonar:complexity`. Issues whose findings disappear are closed. |
-| Fix | `.github/workflows/agent-fix.yml` | Adding the **`agent`** label to an open issue starts Claude **Sonnet 5.5**, following `.github/agents/fixer.md`: fix a real problem, record a false positive with `NOSONAR` (and the matching Ruff `noqa`), or refactor. It runs Ruff and the tests, then opens a PR on `agent/issue-<n>` that says `Fixes #<n>`. If the fix is risky or large it comments on the issue instead. |
+| Fix | `.github/workflows/agent-fix.yml` | Adding the **`agent`** label to an open issue starts Claude **Sonnet 5.5**, following `.github/agents/fixer.md`: fix a real problem, record a false positive with `NOSONAR` (and the matching Ruff `noqa`; data-flow security findings are left for a maintainer to mark in SonarCloud), or refactor. It runs Ruff and the tests, then opens a PR on `agent/issue-<n>` that says `Fixes #<n>`. If the fix is risky or large it comments on the issue instead. |
 | Review | `.github/workflows/agent-review.yml` | Every PR (the agent's or a person's) is reviewed by Claude **Haiku 5.5**, following `.github/agents/reviewer.md` **as it is on main** (a PR cannot rewrite its own reviewer). It leaves inline comments and a summary; the **Agent review** check is green only on an *approve* verdict. |
 
 ## Day to day

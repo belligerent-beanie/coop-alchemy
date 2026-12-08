@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+import records
 from state import GameError
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I, so codes survive being read aloud
@@ -51,13 +52,13 @@ class InviteStore:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return {}
+            return records.Checked()
         except (OSError, ValueError) as exc:
             raise GameError(500, f"the invites file ({self.path.name}) cannot be read; fix or move it") from exc
         codes = data.get("codes") if isinstance(data, dict) else None
         if not isinstance(codes, dict):
             raise GameError(500, f"the invites file ({self.path.name}) is not in the expected format")
-        return codes
+        return records.split(records.Invite, codes, "invite")
 
     def _save(self, codes: dict[str, dict[str, Any]]) -> None:
         tmp = self.path.with_name(self.path.name + ".tmp")
@@ -65,7 +66,7 @@ class InviteStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"version": 1, "codes": codes}, handle, ensure_ascii=False, indent=1)
+                json.dump({"version": 1, "codes": codes.everything()}, handle, ensure_ascii=False, indent=1)
             os.replace(tmp, self.path)
         except OSError as exc:
             raise GameError(500, "the invite codes could not be saved") from exc
@@ -110,8 +111,8 @@ class InviteStore:
         """Replace an account's name on the codes it used with a placeholder (used when the account is deleted)."""
         with self._lock:
             codes = self._load()
-            changed = [info for info in codes.values()
-                       if isinstance(info.get("used_by"), str) and info["used_by"].casefold() == username.casefold()]
+            changed = [info for info in codes.everything().values()
+                       if isinstance(info, dict) and isinstance(info.get("used_by"), str) and info["used_by"].casefold() == username.casefold()]
             for info in changed:
                 info["used_by"] = "(deleted)"
             if changed:

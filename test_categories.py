@@ -57,7 +57,7 @@ class NoteTests(unittest.TestCase):
             self.assertTrue(text.strip() and len(text) <= notes.MAX_NOTE, f"note for {label!r} is empty or over {notes.MAX_NOTE} characters")
 
     def test_the_journal_shows_a_note_only_for_found_elements(self) -> None:
-        self.assertTrue(notes.of("ANKH"))
+        self.assertTrue(notes.of("AURORA"))
         self.assertEqual(notes.of("water"), "")
         registry = GameRegistry(load_recipes(RECIPES))
         game = registry.create("Notes", "ann")

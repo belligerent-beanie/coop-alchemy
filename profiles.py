@@ -9,6 +9,7 @@ worst. A damaged file is never overwritten: the store then works for this run wi
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
@@ -16,6 +17,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+import records
 from accounts import key_of
 from achievements import COUNTERS, earned_badges
 
@@ -27,13 +29,13 @@ class ProfileStore:
         self.path = Path(path) if path else None
         self._clock = clock
         self._lock = threading.RLock()
-        self._users: dict[str, dict[str, Any]] | None = None
+        self._users: records.Checked | None = None
         self._dirty = False
         self._broken = False   # the file exists but cannot be read: never write over it
 
     # ---- file ----------------------------------------------------------
 
-    def _load(self) -> dict[str, dict[str, Any]]:
+    def _load(self) -> records.Checked:
         if self._users is not None:
             return self._users
         users: dict[str, dict[str, Any]] = {}
@@ -50,8 +52,8 @@ class ProfileStore:
                 self._broken = True
                 print(f"warning: the profile file ({self.path.name}) cannot be read ({exc}); achievements work for this run but are not saved",
                       flush=True)
-        self._users = users
-        return users
+        self._users = records.split(records.Profile, users, "profile")
+        return self._users
 
     def flush(self) -> bool:
         """Write the counters if anything changed since the last write. Returns True if it wrote."""
@@ -61,7 +63,7 @@ class ProfileStore:
             tmp = self.path.with_name(self.path.name + ".tmp")
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                tmp.write_text(json.dumps({"version": 1, "users": self._users}, ensure_ascii=False), encoding="utf-8")
+                tmp.write_text(json.dumps({"version": 1, "users": self._users.everything()}, ensure_ascii=False), encoding="utf-8")
                 os.replace(tmp, self.path)
             except OSError as exc:
                 print(f"warning: could not save profiles: {exc}", flush=True)
@@ -84,7 +86,10 @@ class ProfileStore:
         Unknown counter names are ignored, so a bug elsewhere cannot fill the file with junk.
         """
         with self._lock:
-            record = self._user(self._load(), username)
+            users = self._load()
+            if key_of(username) in users.damaged:
+                return []   # counting would replace the damaged record
+            record = self._user(users, username)
             counters: dict[str, int] = record["counters"]
             for key, amount in (add or {}).items():
                 if key in COUNTERS and isinstance(amount, int) and not isinstance(amount, bool) and amount > 0:
@@ -98,6 +103,11 @@ class ProfileStore:
                 earned[a] = int(self._clock())
             self._dirty = True
             return new
+
+    def stored(self, username: str) -> records.Profile:
+        """A copy of the account's record as an object (empty if it has none, or it is damaged)."""
+        with self._lock:
+            return records.Profile.model_validate(copy.deepcopy(self._load().get(key_of(username)) or {}))
 
     def counters(self, username: str) -> dict[str, int]:
         with self._lock:
@@ -114,15 +124,18 @@ class ProfileStore:
     def delete_user(self, username: str) -> int:
         """Remove an account's counters and achievements (used when the account is deleted); returns 1 if there were any."""
         with self._lock:
-            removed = self._load().pop(key_of(username), None)
+            users = self._load()
+            found = users.pop(key_of(username), None), users.damaged.pop(key_of(username), None)
+            removed = found if found != (None, None) else None
             if removed is not None:
                 self._dirty = True
                 self.flush()
             return 1 if removed is not None else 0
 
 
-def profile_loop(store: ProfileStore, seconds: float = 5.0) -> None:
-    """Write the counters every few seconds, forever. A failure here must never stop the server."""
+def profile_loop(store: Any, seconds: float = 5.0) -> None:
+    """Call store.flush() every few seconds, forever (the profile store, or the registry for everything held in memory).
+    A failure here must never stop the server."""
     while True:
         time.sleep(seconds)
         try:

@@ -10,7 +10,7 @@ if (!Auth.loggedIn()) Auth.toLogin();
 const GUIDES = [
   {
     name: "hints", title: "💡 Hints", who: "Everyone",
-    about: "The three kinds of hint in your solo game, what a hint costs, and how to earn more with daily-challenge streaks.",
+    about: "The three kinds of hint in your solo game, what a hint costs, and how each new Almanac level earns another.",
     where: "Opens in your solo game.",
     seenKey: () => `alchemy-hint-guide:${Auth.user().toLowerCase()}`, seenValue: "1",
     show: () => true,
@@ -18,14 +18,6 @@ const GUIDES = [
       const { url } = await Auth.fetch("/solo/start", {});   // your private game: the one running, or carried on from before
       location.href = `${url}?guide=hints`;
     },
-  },
-  {
-    name: "designer", title: "🎨 Designer picker", who: "Designers",
-    about: "Select any part of a page, change its fill, border, shadow, text, font, size, spacing, corner radius or layout (with a live contrast check, undo, copy and paste of a look, measuring, hold-to-compare and a screen-size preview), and copy the changes for a developer. Also how design patches are switched.",
-    where: "Opens on the home page, with the picker switched on.",
-    seenKey: () => "alchemy-designer-tour", seenValue: "done",
-    show: (me) => me.designer,
-    open: () => { location.href = "/?guide=designer"; },
   },
   {
     name: "icons", title: "🖌️ Icon studio", who: "Designers and administrators",
@@ -87,4 +79,4 @@ async function start() {
     render(me);
   });
 }
-start();
+start().catch((err) => { $("guides-error").textContent = err.message; });

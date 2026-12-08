@@ -1,15 +1,12 @@
-"""The daily challenge: three random target elements a day (easy, medium, hard), and the boards.
+"""The daily challenge: three random target elements a day (easy, medium, hard).
 
 Everyone gets the same targets on a given day. A player starts from the starting elements alone and tries
 to discover a target while unlocking as few elements as possible (every element discovered on the way
-counts, the target included, the starters do not). Each tier has its own board, and each player gets
+counts, the target included, the starters do not). There are no boards: players see only their own numbers. Each gets
 MAX_ATTEMPTS attempts per tier per day: starting an attempt uses one up, finished or not, and carrying on
 with one that is still in progress is free. A player's best finished attempt of each tier is kept.
 
-Streaks, the past days and the weekly board are all worked out from the same stored scores:
-  - the streak is the number of days in a row with at least one finished attempt;
-  - a finished tier is worth 100 * reference / score points (matching the reference route is 100, using
-    twice as many elements is 50), and the weekly board adds those up over the ISO week (Monday to Sunday).
+Streaks (days in a row with at least one finished attempt) and the past days are worked out from the stored scores.
 
 The day's targets are chosen once, from the date, and stored in daily.json so that they do not change if
 the recipe file is edited later. Each tier draws from elements in a band of distance from the starters.
@@ -41,7 +38,6 @@ TIER_BANDS = {"easy": (3, 5, 10), "medium": (6, 8, 16), "hard": (9, 10, 24)}
 MAX_ATTEMPTS = 3     # attempts per player per tier per day
 SEARCH_PASSES = 40   # randomised greedy passes used to improve the reference routes
 KEEP_DAYS = 400      # older days are dropped from the file
-BOARD_SIZE = 10      # scores shown on the home page
 HISTORY_DAYS = 30    # past days shown
 
 Step = tuple[str, str, tuple[str, ...]]   # ingredient, ingredient, everything the recipe makes
@@ -164,11 +160,6 @@ def pick_targets(book: RecipeBook, day: str) -> dict[str, dict[str, Any]]:
 
 # ---- the store -------------------------------------------------------------------------------------
 
-def _week_of(day: str) -> tuple[int, int]:
-    iso = date.fromisoformat(day).isocalendar()
-    return iso[0], iso[1]
-
-
 def _int(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
@@ -176,7 +167,7 @@ def _int(value: object) -> int | None:
 class DailyStore:
     """The day's targets, attempts and scores. `path=None` keeps everything in memory (tests)."""
 
-    def __init__(self, path: str | Path | None, book: RecipeBook, *,
+    def __init__(self, path: str | Path | None, book: RecipeBook | None, *,
                  today: Callable[[], str] | None = None, clock: Callable[[], float] = time.time) -> None:
         self.path = Path(path) if path else None
         self.book = book
@@ -367,20 +358,7 @@ class DailyStore:
             mine = scores.get(key_of(username)) if isinstance(scores, dict) else None
             return _int(mine.get("score")) if isinstance(mine, dict) else None
 
-    @staticmethod
-    def _rows(entry: dict[str, Any] | None) -> list[dict[str, Any]]:
-        scores = entry.get("scores") if entry else None
-        rows = [s for s in (scores or {}).values()
-                if isinstance(s, dict) and _int(s.get("score")) and isinstance(s.get("name"), str)]
-        rows.sort(key=lambda s: (s["score"], s.get("at", 0)))   # lowest first; the earlier finisher wins a tie
-        return rows
-
-    def board(self, day: str, tier: str, limit: int = BOARD_SIZE) -> list[dict[str, Any]]:
-        """The best scores of `tier` on `day`, lowest first."""
-        with self._lock:
-            return [{"name": s["name"], "score": s["score"]} for s in self._rows(self._tier(day, tier))[:limit]]
-
-    # ---- streaks, history and the weekly board ----------------------------------
+    # ---- streaks and history ----------------------------------------------------
 
     def streak(self, username: str) -> dict[str, int]:
         """Days in a row with a finished attempt: {"current", "best"}.
@@ -409,7 +387,7 @@ class DailyStore:
             return {"current": current, "best": best}
 
     def history(self, username: str, limit: int = HISTORY_DAYS) -> list[dict[str, Any]]:
-        """The latest days, newest first: per tier the target, reference, this account's best and the winner.
+        """The latest days, newest first: per tier the target, reference and this account's best.
 
         A day's routes are included only once the day is over.
         """
@@ -422,34 +400,8 @@ class DailyStore:
                     entry = self._tier(day, tier)
                     if entry is None or not self._target_is_usable(entry.get("target")):
                         continue
-                    rows = self._rows(entry)
                     mine = self.best(day, tier, username)
-                    tiers[tier] = {"target": entry["target"], "reference": _int(entry.get("reference")), "best": mine,
-                                   "winner": {"name": rows[0]["name"], "score": rows[0]["score"]} if rows else None,
-                                   "players": len(rows), "route": self.route(day, tier) if day < today else []}
+                    tiers[tier] = {"target": entry["target"], "reference": _int(entry.get("reference")), "best": mine, "route": self.route(day, tier) if day < today else []}
                 if tiers:
                     out.append({"date": day, "tiers": tiers})
             return out
-
-    def week(self, limit: int = BOARD_SIZE) -> dict[str, Any]:
-        """The weekly board for the ISO week containing today: {"label", "board": [{"name", "points", "days", "finishes"}]}."""
-        with self._lock:
-            today = self._today()
-            monday = date.fromisoformat(today) - timedelta(days=date.fromisoformat(today).weekday())
-            totals: dict[str, dict[str, Any]] = {}
-            for day, entry in self._load()["days"].items():
-                if not isinstance(entry, dict) or _week_of(day) != _week_of(today):
-                    continue
-                for tier in entry["tiers"].values():
-                    reference = _int(tier.get("reference")) or 1
-                    for key, row in (tier.get("scores") or {}).items():
-                        if not isinstance(row, dict) or not _int(row.get("score")) or not isinstance(row.get("name"), str):
-                            continue
-                        mine = totals.setdefault(key, {"name": row["name"], "points": 0, "dates": set(), "finishes": 0})
-                        mine["points"] += round(100 * reference / row["score"])
-                        mine["dates"].add(day)
-                        mine["finishes"] += 1
-            rows = sorted(totals.values(), key=lambda r: (-r["points"], -len(r["dates"]), r["name"].casefold()))
-            return {"label": f"{monday.isoformat()} to {(monday + timedelta(days=6)).isoformat()}",
-                    "board": [{"name": r["name"], "points": r["points"], "days": len(r["dates"]), "finishes": r["finishes"]}
-                              for r in rows[:limit]]}

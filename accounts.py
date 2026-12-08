@@ -24,13 +24,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 import alchemylog  # also gives the "alchemy" loggers a quiet default handler
+import records
 from commonpasswords import is_common
 from state import MAX_NAME_LEN, GameError
 
 MIN_USERNAME_LEN = 3
 MIN_PASSWORD_LEN = 10           # for new passwords and password changes; logging in still accepts older, shorter ones
 MAX_PASSWORD_LEN = 128
-MAX_ACCOUNTS = 500
+MAX_ACCOUNTS = 5000             # the default for --max-accounts; every signup and login rewrites the whole file, fine to low thousands
 PBKDF2_ITERATIONS = 600_000
 SESSION_SECONDS = 24 * 3600.0   # a session ends after this long without being used ...
 SESSION_MAX_SECONDS = 14 * 24 * 3600.0   # ... and, however often it is used, this long after it was made (log in again)
@@ -44,9 +45,20 @@ KNOWN_CLIENT_SECONDS = 30 * 24 * 3600.0   # a client address that logged in to a
 MAX_KNOWN_CLIENTS = 20          # per account
 BREACH_RECHECK_SECONDS = 7 * 24 * 3600.0   # a password is looked up in the breach list at login, then not again for this long
 MAX_SESSIONS = 2000
+LAST_LOGIN_RESOLUTION = 24 * 3600.0   # last_login is rewritten at most this often, so a login does not rewrite the file every time
 VERIFY_SECONDS = 24 * 3600.0    # an emailed link works this long; an account still unverified then is deleted
 MAX_EMAIL_LEN = 254
-EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$")
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{3,}$")   # the domain must also have a dot inside it: see has_inner_dot
+
+
+def has_inner_dot(domain: str) -> bool:
+    """True if the domain has a dot that is neither its first nor its last character (checked here, not in EMAIL_RE, to keep the regex linear)."""
+    return "." in domain[1:-1]
+
+
+def account_limit(requested: int) -> int:
+    """The account limit to use for a --max-accounts value: never below 1, so a 0 or a negative number cannot lock everybody out."""
+    return max(1, requested)
 
 
 def clean_username(raw: object) -> str:
@@ -88,7 +100,7 @@ def clean_email(raw: object) -> tuple[str, str]:
     if not isinstance(raw, str):
         raise GameError(400, "the email address must be text")
     email = raw.strip()
-    if not email.isascii() or len(email) > MAX_EMAIL_LEN or not EMAIL_RE.match(email):
+    if not email.isascii() or len(email) > MAX_EMAIL_LEN or not EMAIL_RE.match(email) or not has_inner_dot(email.rsplit("@", 1)[1]):
         raise GameError(400, "please enter a valid email address")
     local, domain = email.rsplit("@", 1)
     local, domain = local.lower().split("+")[0], domain.lower()
@@ -107,13 +119,29 @@ def key_of(username: str) -> str:
     return " ".join(username.split()).casefold()
 
 
+class AccountActive(GameError):
+    """The account was used recently (or never counts as idle), so it must not be deleted for inactivity."""
+
+
+def _last_login(record: dict[str, Any]) -> float | None:
+    """The time of the account's last login, or None if the record has none or it is not a number (a hand-edited file)."""
+    value = record.get("last_login")
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _keeps_forever(record: dict[str, Any]) -> bool:
+    """Accounts that inactivity never deletes: administrators, bots, disabled accounts and ones still waiting for email confirmation."""
+    return record.get("admin") is True or record.get("bot") is True or record.get("disabled") is True or record.get("verified") is False
+
+
 log = logging.getLogger("alchemy.accounts")
 
 
 class AccountStore:
     def __init__(self, path: str | Path, *, clock: Callable[[], float] = time.time,
-                 iterations: int = PBKDF2_ITERATIONS) -> None:
+                 iterations: int = PBKDF2_ITERATIONS, max_accounts: int = MAX_ACCOUNTS) -> None:
         self.path = Path(path)
+        self.max_accounts = max_accounts
         self._clock = clock
         self._iterations = iterations
         self._lock = threading.Lock()
@@ -127,11 +155,12 @@ class AccountStore:
 
     # ---- file ----------------------------------------------------------
 
-    def _load(self) -> dict[str, dict[str, Any]]:
+    def _load(self) -> records.Checked:
+        """The accounts that fit records.Account; damaged ones ride along in `.damaged` and are written back untouched."""
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return {}
+            return records.Checked()
         except (OSError, ValueError) as exc:
             # Refuse to carry on rather than overwrite a damaged file and lose every account.
             raise GameError(500, f"the accounts file ({self.path.name}) cannot be read; "
@@ -139,7 +168,7 @@ class AccountStore:
         accounts = data.get("accounts") if isinstance(data, dict) else None
         if not isinstance(accounts, dict):
             raise GameError(500, f"the accounts file ({self.path.name}) is not in the expected format")
-        return accounts
+        return records.split(records.Account, accounts, "account")
 
     def _stamp(self) -> tuple[int, int] | None:
         """Changes whenever the file is rewritten (by us, or by accounts_admin.py); None if there is no file."""
@@ -151,7 +180,7 @@ class AccountStore:
             raise GameError(500, f"the accounts file ({self.path.name}) cannot be read") from exc
         return info.st_mtime_ns, info.st_size
 
-    def _peek(self) -> dict[str, dict[str, Any]]:
+    def _peek(self) -> records.Checked:
         """A READ-ONLY view of the accounts, for the lookups made on every request (call with the lock held).
 
         The file is parsed only when it has changed since the last time, which is what makes a logged-in request cheap
@@ -167,14 +196,19 @@ class AccountStore:
         self._cache = (stamp, accounts)
         return accounts
 
-    def _save(self, accounts: dict[str, dict[str, Any]]) -> None:
+    def _save(self, accounts: records.Checked) -> None:
         self._cache = None  # whatever happens next, readers must look at the file again
+        for key, record in accounts.items():
+            why = records.problem(records.Account, record)
+            if why is not None:   # a fault in this program: writing it would lock the account out
+                log.error("refusing to write a malformed account record %r: %s", key.replace("\n", " "), why)
+                raise GameError(500, "the account could not be saved (see the server console)")
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"version": 1, "accounts": accounts}, handle, ensure_ascii=False, indent=1)
+                json.dump({"version": 1, "accounts": accounts.everything()}, handle, ensure_ascii=False, indent=1)
             os.replace(tmp, self.path)
         except OSError as exc:
             raise GameError(500, "the account could not be saved (see the server console)") from exc
@@ -210,7 +244,7 @@ class AccountStore:
             accounts = self._load()
             self._claim_free(accounts, key, email_key)
             accounts[key] = {"name": username, "salt": salt, "hash": digest,
-                             "iterations": self._iterations, "created": self._clock()}
+                             "iterations": self._iterations, "created": self._clock(), "last_login": int(self._clock())}
             if email:
                 accounts[key].update(email=email, email_key=email_key, verified=False)
             saving = time.monotonic()
@@ -234,11 +268,11 @@ class AccountStore:
             for k in stale:
                 del accounts[k]
             self._save(accounts)
-        if key in accounts:
+        if key in accounts or key in accounts.damaged:
             raise GameError(409, "that username is taken")
-        if email_key and any(r.get("email_key") == email_key for r in accounts.values()):
+        if email_key and any(isinstance(r, dict) and r.get("email_key") == email_key for r in accounts.everything().values()):
             raise GameError(409, "that email address already has an account")
-        if len(accounts) >= MAX_ACCOUNTS:
+        if len(accounts) >= self.max_accounts:
             raise GameError(409, "this server has reached its limit on accounts")
 
     # ---- email verification --------------------------------------------
@@ -321,7 +355,10 @@ class AccountStore:
             paused = self._account_paused_until(key, now)
             if paused > now and not self._is_known_client(key, client, now):
                 raise GameError(429, f"too many wrong passwords for this account; try again in {int(paused - now) + 1} seconds")
-            record = self._peek().get(key)
+            peeked = self._peek()
+            if key in peeked.damaged:
+                raise GameError(403, "this account cannot be used right now (its record is damaged): ask the administrator")
+            record = peeked.get(key)
         salt = record["salt"] if record else "00" * 16
         iterations = record.get("iterations", self._iterations) if record else self._iterations
         hashing = time.monotonic()
@@ -348,7 +385,66 @@ class AccountStore:
             if record.get("disabled") is True:
                 raise GameError(403, "this account has been disabled by an administrator")
             self._maybe_check_breach(key, record, raw_password)
+            self._touch_last_login(key, now)
             return self._new_session(key, record["salt"]), record["name"]
+
+    def _touch_last_login(self, key: str, now: float) -> None:
+        """Record that the account was just logged in to, at most once a day (call with the lock held). Never stops a login."""
+        peeked = self._peek().get(key)
+        last = _last_login(peeked) if peeked is not None else None
+        if peeked is None or (last is not None and now - last < LAST_LOGIN_RESOLUTION):
+            return   # the usual case: nothing to write
+        accounts = self._load()
+        record = accounts[key]
+        record["last_login"] = int(now)
+        try:
+            self._save(accounts)
+        except GameError:
+            log.warning("could not record the last login of an account (the login goes ahead)")
+
+    def inactive_accounts(self, max_idle_seconds: float) -> list[str]:
+        """Usernames of accounts nobody has logged in to for longer than `max_idle_seconds`.
+
+        Never listed: administrators, bot accounts, disabled accounts (the record of a ban) and unverified ones (they have
+        their own, shorter expiry). An account from before last logins were recorded is stamped with the present, so it gets
+        the whole period before it can be listed.
+        """
+        with self._lock:
+            accounts = self._load()
+            now = self._clock()
+            idle: list[str] = []
+            stamped = False
+            for record in accounts.values():
+                if _keeps_forever(record):
+                    continue
+                last = _last_login(record)
+                if last is None:   # missing, or not a number: start the period now rather than treat it as ancient
+                    record["last_login"] = int(now)
+                    stamped = True
+                elif now - last > max_idle_seconds:
+                    idle.append(str(record["name"]))
+            if stamped:
+                self._save(accounts)
+            return sorted(idle, key=str.casefold)
+
+    def delete_if_inactive(self, username: str, max_idle_seconds: float) -> None:
+        """Delete the account record only if it is still idle, checking and deleting under one lock.
+
+        A login that finishes first makes the account active, so it is refused (AccountActive, 409) and nothing is deleted;
+        one that comes later finds no account. 404 if there is no such account. Everything else stored under the name is
+        removed by erasure.erase_account, which calls this first.
+        """
+        key = key_of(username)
+        with self._lock:
+            accounts = self._load()
+            record = accounts.get(key)
+            if record is None:
+                raise GameError(404, f"there is no account called {username!r}")
+            last = _last_login(record)
+            if _keeps_forever(record) or last is None or self._clock() - last <= max_idle_seconds:
+                raise AccountActive(409, f"the account {username!r} is in use, or is one that is never deleted for inactivity")
+            del accounts[key]
+            self._save(accounts)
 
     def _maybe_check_breach(self, key: str, record: dict[str, Any], password: str) -> None:
         """After a right password: if it has not been looked up lately, do so in the background (the login does not wait).
@@ -507,6 +603,12 @@ class AccountStore:
 
     # ---- administration (accounts_admin.py) ----------------------------
 
+    def stored(self, username: str) -> records.Account | None:
+        """A copy of the account's record as an object (None if there is none, or it is damaged)."""
+        with self._lock:
+            record = self._peek().get(key_of(username))
+            return None if record is None else records.Account.model_validate(record)
+
     def usernames(self) -> list[str]:
         with self._lock:
             return sorted((r["name"] for r in self._peek().values()), key=str.casefold)
@@ -618,7 +720,7 @@ class AccountStore:
             self._save(accounts)
 
     def is_designer(self, username: str) -> bool:
-        """True for accounts marked as designers (accounts_admin.py make-designer): they get the on-page UI picker (static/designer.js)."""
+        """True for accounts marked as designers (accounts_admin.py make-designer): they get the Icon studio and see design patches in preview."""
         with self._lock:
             record = self._peek().get(key_of(username))
             return bool(record and record.get("designer") is True)
@@ -676,6 +778,7 @@ class AccountStore:
         key = key_of(username)
         with self._lock:
             accounts = self._load()
-            if accounts.pop(key, None) is None:
+            found = accounts.pop(key, None), accounts.damaged.pop(key, None)   # deleting removes a damaged record too
+            if found == (None, None):
                 raise GameError(404, f"there is no account called {username!r}")
             self._save(accounts)
