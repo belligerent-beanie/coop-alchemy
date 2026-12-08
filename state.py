@@ -124,6 +124,20 @@ class Challenge:
 
 
 @dataclass(frozen=True)
+class DailyRun:
+    """Marks a game as one player's attempt at the daily challenge (see daily.py).
+
+    A plain private puzzle from the starting elements. The score is how many elements were unlocked on the way to the
+    target; `on_finish(username, score)` records it and returns the account's best streak.
+    """
+    date: str
+    tier: str
+    target: str                    # element id
+    reference: int | None          # elements a good route unlocks
+    on_finish: Callable[[str, int], int] | None = None
+
+
+@dataclass(frozen=True)
 class Puzzle:
     """Marks a game as one player's play of a custom challenge (see custom.py).
 
@@ -218,7 +232,8 @@ class GameState:
                  pictures: PictureIndex | None = None,
                  visitors: VisitorPolicy | None = None,
                  profile: Callable[[str, dict[str, int], dict[str, int]], list[str]] | None = None,
-                 almanac: AlmanacLink | None = None, known: Iterable[str] = (), puzzle: Puzzle | None = None) -> None:
+                 almanac: AlmanacLink | None = None, known: Iterable[str] = (), puzzle: Puzzle | None = None,
+                 daily: DailyRun | None = None) -> None:
         self.book = book
         # profiles.py: called as profile(username, add, best) to count something for an account; returns the account-wide achievements it earned
         self.profile = profile
@@ -229,6 +244,8 @@ class GameState:
         # is kept; it returns the achievements that are new, which are announced to the player.
         self.solo = solo
         self.challenge = challenge
+        self.daily = daily
+        self._score: int | None = None   # a daily attempt: its score, once the target has been made
         self.race = race
         self._won = False                # this racer has just won the race
         self._result: int | None = None  # a prize run: the best streak, once the target has been made
@@ -247,7 +264,7 @@ class GameState:
         self._discovered.update({e: None for e in known if e in book.elements and (challenge is None or e != challenge.target)})
         self._time = find_element(book, TIME)  # id of the element that unlocks at TIME_UNLOCK_AT, if any
         self._djinn = find_element(book, DJINN)  # id of the element that unlocks the genie, if any
-        if challenge is not None or race is not None or puzzle is not None:  # a plain puzzle: no free elements, no wishes
+        if challenge is not None or race is not None or puzzle is not None or daily is not None:  # a plain puzzle: no free elements, no wishes
             self._time = self._djinn = None
         # fewest steps to make each reachable element; Time is handed out free, so what needs Time counts as reachable
         self._depth = depths(book, [self._time] if self._time else [])
@@ -280,7 +297,7 @@ class GameState:
         self._started = puzzle.started if puzzle else None
         self._puzzle_won = puzzle.won if puzzle else False
         self._starting = set(book.starters)
-        plain = challenge is not None or race is not None or solo is not None or puzzle is not None
+        plain = any(mode is not None for mode in (challenge, race, solo, puzzle, daily))
         self.almanac = None if plain else almanac
         self._levels: dict[str, int] = {}
         self._subs: list[Subscriber] = []
@@ -338,6 +355,12 @@ class GameState:
         """Elements discovered so far, not counting the starting ones."""
         return len(self._discovered) - len(self.book.starters)
 
+    def _daily_json(self) -> dict[str, Any] | None:
+        if self.daily is None:
+            return None
+        return {"date": self.daily.date, "tier": self.daily.tier, "target": self._element_json(self.daily.target),
+                "reference": self.daily.reference, "starters": len(self.book.starters), "done": self._score}
+
     def _challenge_json(self) -> dict[str, Any] | None:
         if self.challenge is None:
             return None
@@ -352,8 +375,9 @@ class GameState:
 
     @property
     def private(self) -> bool:
-        """A private game belongs to one account: a prize run, a custom challenge, a racer's world or a solo game."""
-        return self.challenge is not None or self.race is not None or self.solo is not None or self.puzzle is not None
+        """A private game belongs to one account: a prize run, a daily attempt, a custom challenge, a racer's world or a solo game."""
+        return self.challenge is not None or self.race is not None or self.solo is not None or self.puzzle is not None \
+            or self.daily is not None
 
     def _puzzle_json(self) -> dict[str, Any] | None:
         puzzle = self.puzzle
@@ -404,6 +428,7 @@ class GameState:
     def _snapshot(self, player: Player) -> dict[str, Any]:
         return {
             "challenge": self._challenge_json(),
+            "daily": self._daily_json(),
             "puzzle": self._puzzle_json(),
             "race": self._race_json(),
             "you": player.pid,
@@ -596,6 +621,16 @@ class GameState:
             self._result = best
             self._account(player.name, {"daily_done": 1, **({"daily_hard": 1} if self.challenge.colour == "red" else {})},
                           {"daily_streak": best})
+        if self.daily is not None and self._score is None and self.daily.target in new:
+            self._score = len(self._discovered) - len(self.book.starters)
+            streak = 0
+            if self.daily.on_finish is not None:
+                try:
+                    streak = self.daily.on_finish(player.name, self._score)
+                except Exception as exc:  # a score that cannot be stored must not break the game
+                    print(f"warning: could not record the daily score: {exc}", file=sys.stderr)
+            self._account(player.name, {"daily_done": 1, **({"daily_hard": 1} if self.daily.tier == "hard" else {})},
+                          {"daily_streak": streak})
         if self.race is not None and new:
             count = len(self._discovered)
             reached = (self.race.target in self._discovered) if self.race.goal == "target" \
@@ -625,6 +660,9 @@ class GameState:
         if self._won:
             self._won = False
             self._publish("race_won", {"name": player.name})
+        if self.daily is not None and self._score is not None and self.daily.target in new:
+            self._publish("daily_done", {"score": self._score, "reference": self.daily.reference,
+                                         "target": self._element_json(self.daily.target)})
         if self.challenge is not None and self._result is not None and self.challenge.target in new:
             self._publish("challenge_done", {"target": self._element_json(self.challenge.target), "streak": self._result})
 
@@ -1068,6 +1106,9 @@ class GameState:
                 data["challenge"] = {"window": self.challenge.window, "target": self.challenge.target, "result": self._result}
             if self.puzzle is not None:
                 data["puzzle"] = {"code": self.puzzle.code}
+            if self.daily is not None:
+                data["daily"] = {"date": self.daily.date, "tier": self.daily.tier, "target": self.daily.target,
+                                 "reference": self.daily.reference, "score": self._score}
             data["live"] = {
                 "tile_seq": self._tile_seq,
                 "tiles": [{"id": t.id, "element": t.element, "x": t.x, "y": t.y} for t in self._tiles.values()],
@@ -1105,6 +1146,10 @@ class GameState:
             result = saved.get("result") if isinstance(saved, dict) else None
             if self.challenge is not None and isinstance(result, int) and not isinstance(result, bool):
                 self._result = result
+            attempt = data.get("daily")
+            score = attempt.get("score") if isinstance(attempt, dict) else None
+            if self.daily is not None and isinstance(score, int) and not isinstance(score, bool):
+                self._score = score
             now = self._clock()
             seq = live.get("tile_seq")
             self._tile_seq = seq if isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0 else 0
@@ -1135,9 +1180,9 @@ class GameState:
 
     @property
     def finished(self) -> bool:
-        """True once a prize run has made its target."""
+        """True once a prize run or a daily attempt has made its target."""
         with self._lock:
-            return self._result is not None
+            return self._result is not None or self._score is not None
 
     def has_progress(self) -> bool:
         with self._lock:
@@ -1445,6 +1490,8 @@ class GameState:
                 raise GameError(409, "you have won this prize: the next one is on the home page")
             if self.challenge is not None and time.time() >= self.challenge.closes:
                 raise GameError(409, "this prize has closed: the next one is on the home page")
+            if self._score is not None:
+                raise GameError(409, "you have finished this daily challenge")
             if (tile is None) == (element is None):
                 raise GameError(400, "give exactly one of 'a' (a tile) or 'element'")
             if self.puzzle is not None:

@@ -287,13 +287,12 @@ class EndpointTests(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read())
 
-    def test_status_start_and_the_old_addresses(self) -> None:
+    def test_status_and_start(self) -> None:
         self.assertEqual(self.call("GET", "/prize")[0], 401)
         session = self.call("POST", "/register", {"username": "Ann", "password": "a long enough passphrase"})[1]["session"]
         status, body = self.call("GET", "/prize", session=session)
         self.assertEqual((status, body["available"], body["unlocked"]), (200, True, False))
         self.assertEqual(self.call("POST", "/prize/start", {}, session)[0], 403)
-        self.assertEqual(self.call("GET", "/daily", session=session)[0], 404)
         status, body = self.call("POST", "/games", {"name": "Room"}, session)
         self.assertEqual(status, 403)
         self.assertIn("25 elements", body["error"])

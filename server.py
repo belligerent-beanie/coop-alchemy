@@ -135,6 +135,7 @@ from captcha import ORIGIN as TURNSTILE_ORIGIN
 from captcha import Turnstile
 from cast import CAST
 from custom import BUILDER_FIELDS, CustomStore
+from daily import DailyStore
 from drafts import DraftStore
 from emotes import emote_list
 from erasure import erase_account
@@ -758,6 +759,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/emotes":
                 self._user()
                 self._json(200, {"emotes": emote_list()})
+            elif path == "/daily":
+                self._json(200, self.server.registry.daily_status(self._user()))
+            elif path == "/daily/history":
+                self._json(200, self.server.registry.daily_history(self._user()))
             elif path == "/prize":
                 self._json(200, self.server.registry.prize_status(self._user()))
             elif path == "/prize/history":
@@ -867,6 +872,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/solo/start":
                 game = self.server.registry.start_solo(self._user())
                 self._json(200, {"id": game.slug, "url": f"/g/{game.slug}"})
+                return
+            if path == "/daily/start":
+                body = self._read_json()
+                game = self.server.registry.start_daily(self._user(), body.get("tier"), body.get("fresh") is True)
+                self._json(200, {"id": game.slug, "url": f"/g/{game.slug}"})
+                return
+            if path == "/daily/reveal":
+                self._json(200, self.server.registry.reveal_daily(self._user(), self._read_json().get("tier")))
                 return
             if path == "/prize/start":
                 self._read_json()
@@ -1266,7 +1279,7 @@ class Handler(BaseHTTPRequestHandler):
             return {"temporary_password": temporary}
         registry = server.registry
         summary = erase_account(username, accounts=accounts, saves=registry.saves, drafts=server.drafts,
-                                prizes=registry.prizes, invites=server.invites, reports=server.reports,
+                                prizes=registry.prizes, daily=registry.daily, invites=server.invites, reports=server.reports,
                                 solo=registry.solo, profiles=registry.profiles, icons=server.icons, custom=registry.custom)
         server.bump("accounts_deleted")
         registry.evict_account(username)
@@ -1297,7 +1310,7 @@ class Handler(BaseHTTPRequestHandler):
             raise
         registry = self.server.registry
         summary = erase_account(username, accounts=accounts, saves=registry.saves, drafts=self.server.drafts,
-                                prizes=registry.prizes, invites=self.server.invites, reports=self.server.reports,
+                                prizes=registry.prizes, daily=registry.daily, invites=self.server.invites, reports=self.server.reports,
                                 solo=registry.solo, profiles=registry.profiles, icons=self.server.icons, custom=registry.custom)
         self.server.bump("accounts_deleted")
         registry.evict_account(username)
@@ -1805,8 +1818,7 @@ def main() -> int:
     parser.add_argument("--prizes-file", default=str(BASE_DIR / "prizes.json"),
                         help="where each window's prize, wins and streaks are kept (default: ./prizes.json)")
     parser.add_argument("--daily-file", default=str(BASE_DIR / "daily.json"),
-                        help="the earlier daily challenge's file: streaks are carried over from it once, and deleted accounts "
-                             "are removed from it (default: ./daily.json)")
+                        help="where the daily challenge's targets, attempts and scores are kept (default: ./daily.json)")
     parser.add_argument("--challenges-file", default=str(BASE_DIR / "challenges.json"),
                         help="the challenges players built and each player's saved play of them (default: ./challenges.json)")
     parser.add_argument("--snapshot-file", default=str(BASE_DIR / "reload_snapshot.json"),
@@ -1868,7 +1880,7 @@ def main() -> int:
                             visitors=VisitorPolicy(enabled=args.mr_alchemy == "on", chance=min(1.0, max(0.0, args.mr_alchemy_chance)),
                                                    min_seconds=max(0.0, args.mr_alchemy_min) * 60,
                                                    max_seconds=max(0.0, args.mr_alchemy_max) * 60),
-                            prizes=PrizeStore(args.prizes_file, pool, legacy_daily=args.daily_file), solo=SoloStore(args.solo_file),
+                            prizes=PrizeStore(args.prizes_file, pool), daily=DailyStore(args.daily_file, book), solo=SoloStore(args.solo_file),
                             profiles=ProfileStore(args.profile_file), custom=CustomStore(args.challenges_file, book, pool),
                             max_per_account=max(0, args.max_games_per_account))
     accounts = AccountStore(args.accounts_file, max_accounts=account_limit(args.max_accounts))
@@ -2067,7 +2079,7 @@ def erase_inactive(server: AlchemyServer, username: str, idle_seconds: float) ->
     AccountActive if its owner has come back since (nothing is deleted)."""
     registry = server.registry
     erase_account(username, accounts=server.accounts, saves=registry.saves, drafts=server.drafts,
-                  prizes=registry.prizes, invites=server.invites, reports=server.reports,
+                  prizes=registry.prizes, daily=registry.daily, invites=server.invites, reports=server.reports,
                   solo=registry.solo, profiles=registry.profiles, icons=server.icons, custom=registry.custom,
                   idle_seconds=idle_seconds)
     server.bump("accounts_purged")

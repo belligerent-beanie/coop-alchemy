@@ -89,6 +89,15 @@ this file in the same commit (and add a line to the [change log](#change-log)).
 | `POST /games/resume` | session | `{"id"}` → `{"id", "name", "url"}`: brings back a saved game (works even at the maximum, but counts toward the per-account limit). |
 | `GET /saved` | session | `{"games": [...]}`: saved games this account played in (kept 3 days). |
 
+## Daily challenge
+
+| Request | Auth | Result |
+|---|---|---|
+| `GET /daily` | session | Today's three targets (easy, medium, hard) with your own best, attempts and streak. No boards. |
+| `GET /daily/history` | session | `{"days": [...]}`: the latest days with targets and your best; routes of days that are over. |
+| `POST /daily/start` | session | `{"tier", "fresh"?}` → `{"id", "url"}`: your attempt in that tier. The one in progress is free; a new one uses one of 3 attempts a day; `409` when none are left. |
+| `POST /daily/reveal` | session | `{"tier"}` → `{"tier", "route"}`: gives up the rest of today's attempts in that tier and shows a good route. |
+
 ## Prize challenges
 
 | Endpoint | Auth | Description |
@@ -183,6 +192,7 @@ A ticket works once, so after a dropped connection a page asks for a fresh ticke
 | `tile_removed` | `{"id"}` |
 | `tiles_cleared` | `{"pid", "name"}`: who sent the cat. |
 | `race_won` | `{"name"}` |
+| `daily_done` | `{"score", "reference", "target"}`: you made the daily target. |
 | `challenge_done` | `{"target", "streak"}`: you made the prize. `streak` is your best run of days with a win. |
 | `puzzle` | In a built challenge, after every try: `{"code", "creator", "targets", "goal_count", "combines", "max_combines", "seconds_left", "started", "won", "failed"}` (also in `snapshot.puzzle`, `null` elsewhere). |
 | `ended` | `{"by", "saved", "awards": [{"id", "icon", "title", "player", "detail"}]}`: minor awards for a shared game (empty in solo, prize and race games). |
@@ -260,6 +270,8 @@ Command-line options (`python server.py --help`) are described in the README's o
 checks that every option the server accepts appears in the README.
 
 ## Change log
+
+- **2026-12 (daily challenge kept)**: `/daily`, `/daily/history`, `/daily/start` and `/daily/reveal` are back next to the prize challenge, without boards, winners or hint rewards. `daily` in the `snapshot`, the `daily_done` event, and `daily_entries` after deleting an account.
 
 Newest first. Add a line whenever an endpoint, event, status code or option is added, changed or removed.
 

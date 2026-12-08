@@ -55,6 +55,9 @@
       🧩 <span id="puzzle-from"></span> · <span id="puzzle-goal"></span> ·
       <span id="puzzle-count"></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-puzzle" aria-expanded="false">?</button><span role="tooltip" id="tip-puzzle" class="help-pop">A challenge another player built. Every combination counts, also one that makes nothing. Your play is kept, so you can come back through the link. Nothing here changes your Almanac. Hints are switched off.</span></span>
     </div>
+    <div id="daily-bar" class="challenge-bar" role="status" hidden>
+      🎯 Daily · Find <strong id="daily-target"></strong> by unlocking as few elements as you can · <span id="daily-count"></span>
+    </div>
     <div id="race" class="challenge-bar race-bar" role="status" hidden>
       🏁 <span id="race-goal"></span> · <span id="race-standings"></span>
       <button type="button" id="race-leave" class="link">Leave race</button>
@@ -166,6 +169,13 @@
     <p id="puzzle-done-text"></p>
     <div class="dialog-buttons">
       <a class="btn" id="puzzle-done-link" href="/">Challenge page</a>
+      <a class="btn" href="/">Back to home</a>
+    </div>
+  </dialog>
+  <dialog id="daily-done" class="dialog">
+    <h2>🎉 You found it!</h2>
+    <p id="daily-done-text"></p>
+    <div class="dialog-buttons">
       <a class="btn" href="/">Back to home</a>
     </div>
   </dialog>

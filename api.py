@@ -76,6 +76,15 @@ class ById(Request):
     id: str | None = None
 
 
+class StartDaily(Request):
+    tier: str | None = None
+    fresh: bool | None = None
+
+
+class RevealDaily(Request):
+    tier: str | None = None
+
+
 class CreateRace(Request):
     goal: str | None = None
 
@@ -228,7 +237,7 @@ REQUESTS: dict[str, type[Request]] = {
     "/resend-verification": ResendVerification,
     "/account/change-password": ChangePassword, "/account/delete": DeleteAccount,
     "/games": CreateGame, "/games/resume": ById, "/solo/start": Empty,
-    "/prize/start": Empty, "/races": CreateRace,
+    "/daily/start": StartDaily, "/daily/reveal": RevealDaily, "/prize/start": Empty, "/races": CreateRace,
     "/build/create": BuildChallenge, "/build/delete": ById, "/build/shared": ById,
     "/c/<id>/play": Empty, "/c/<id>/report": ReportChallenge, "/ops/challenges/delete": ById,
     "/races/<id>/join": Empty, "/races/<id>/leave": Empty, "/races/<id>/start": Empty,
@@ -341,6 +350,15 @@ class ChallengeInfo(Sent):
     done: bool
 
 
+class DailyInfo(Sent):
+    date: str
+    tier: Literal["easy", "medium", "hard"]
+    target: Element
+    reference: int | None          # elements a good route unlocks
+    starters: int
+    done: int | None               # the score, once the target has been made
+
+
 class PuzzleInfo(Sent):
     code: str                      # the challenge's link is /c/<code>
     creator: str
@@ -386,6 +404,7 @@ class UsedBy(Sent):
 
 class Snapshot(Sent):
     challenge: ChallengeInfo | None
+    daily: DailyInfo | None
     puzzle: PuzzleInfo | None
     race: RaceInfo | None
     you: str
@@ -465,6 +484,12 @@ class ChallengeDone(Sent):
     streak: int                    # the account's best run of days with a win
 
 
+class DailyDone(Sent):
+    score: int
+    reference: int | None
+    target: Element
+
+
 class RaceWon(Sent):
     name: str
 
@@ -502,7 +527,7 @@ class Ended(Sent):
 EVENTS: dict[str, type[Sent]] = {
     "snapshot": Snapshot, "ping": Ping, "players": Players, "cursor": CursorMoved, "tile_added": TileAdded, "tile_grabbed": TileGrabbed,
     "tile_moved": TileMoved, "tile_dropped": TileDropped, "tile_removed": TileRemoved, "tiles_cleared": TilesCleared,
-    "discovered": Discovered, "achievement": Achievement, "challenge_done": ChallengeDone, "race_won": RaceWon,
+    "discovered": Discovered, "achievement": Achievement, "challenge_done": ChallengeDone, "daily_done": DailyDone, "race_won": RaceWon,
     "puzzle": PuzzleInfo, "genie": GenieChanged, "visitor": Visitor, "emote": Emoted, "ended": Ended, "almanac": AlmanacGained,
 }
 
@@ -636,7 +661,7 @@ class Saved(Sent):
 REPLIES: dict[str, type[Sent]] = {
     "any refusal": Refusal,
     "GET /games": GameList, "POST /games": Created, "POST /games/resume": Created,
-    "POST /solo/start": Started, "POST /prize/start": Started,
+    "POST /solo/start": Started, "POST /prize/start": Started, "POST /daily/start": Started,
     "POST /g/<id>/join": Joined, "POST /g/<id>/ticket": Ticket, "POST /g/<id>/end": Saved,
     "POST /g/<id>/combine": Combined, "POST /g/<id>/tile/add": Tile, "POST /g/<id>/tile/grab": Nothing,
     "POST /g/<id>/tile/move": Nothing, "POST /g/<id>/tile/drop": Nothing, "POST /g/<id>/tile/remove": Nothing,
@@ -705,7 +730,7 @@ def reference() -> str:
     lines += table("Live events", "Event", EVENTS)
     lines += table("Replies", "Request", REPLIES)
     lines += table("Objects inside them", "Object", shared)
-    lines += ["Replies of the account, prize challenge, built challenge, race, drafts, icon and operations requests have no model yet.", ""]
+    lines += ["Replies of the account, daily challenge, prize challenge, built challenge, race, drafts, icon and operations requests have no model yet.", ""]
     return "\n".join(lines)
 
 

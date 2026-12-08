@@ -284,7 +284,33 @@ let challengeCloses = 0;   // when its window closes, in this page's clock
 let puzzle = null;      // {code, creator, targets, goal_count, ...} when this game is a built challenge
 let puzzleEnds = null;  // when its time runs out, in this page's clock
 
+let daily = null;       // {date, tier, target, reference, starters, done} when this game is a daily challenge attempt
+
+/** A daily attempt: private, never saved, and scored by how many elements were unlocked. */
+function setDaily(d) {
+  daily = d;
+  $("daily-bar").hidden = !d;
+  if (!d) return;
+  $("daily-target").textContent = `${d.target.emoji} ${d.target.label}`.trim();
+  $("invite").hidden = true;
+  $("hints").hidden = true;    // the server refuses them too
+  $("end").textContent = "Leave";
+  $("end-title").textContent = "Leave this attempt?";
+  $("end-text").textContent = "You can come back to it from the home page today.";
+  $("end-save").hidden = true;
+  $("end-nosave").textContent = "Leave";
+  $("end-cancel").textContent = "Keep trying";
+}
+
+function showDailyDone(score, reference) {
+  daily.done = score;
+  $("daily-count").textContent = `found with ${score} unlocked`;
+  $("daily-done-text").textContent = `You found it after unlocking ${score} element${score === 1 ? "" : "s"}. The reference route unlocks ${reference}.`;
+  if (!$("daily-done").open) $("daily-done").showModal();
+}
+
 function updateCounter() {
+  if (daily && daily.done === null) $("daily-count").textContent = `${elements.size - daily.starters} unlocked so far`;
   $("count").textContent = `Found ${elements.size} / ${total}`;
 }
 
@@ -1669,12 +1695,13 @@ const handlers = {
     document.title = `${s.game.name} · Co-op Alchemy`;
     setGenie(s.genie);
     setChallenge(s.challenge);
+    setDaily(s.daily);
     setRace(s.race);
     setSolo(s.game.solo === true);
     hintsLeft = typeof s.game.hints_left === "number" ? s.game.hints_left : null;
     paintHintsLeft();
     maybeShowHintTutorial();
-    $("emote-open").hidden = !!(s.challenge || s.puzzle || s.race || s.game.solo);   // emotes are for shared games
+    $("emote-open").hidden = !!(s.challenge || s.daily || s.puzzle || s.race || s.game.solo);   // emotes are for shared games
     if (!$("emote-open").hidden && !emoteList.length) void loadEmotes();
     clearAllTiles();
     elements.clear();
@@ -1688,6 +1715,7 @@ const handlers = {
     s.tiles.forEach((t) => addTile(t));
     updateCounter();
     if (challenge && challenge.done) showChallengeDone(0);
+    if (daily && daily.done !== null) showDailyDone(daily.done, daily.reference);
     updatePuzzle(s.puzzle);   // after the elements are in, so its goal can mark what is found
     if (typeof refreshJournal === "function") refreshJournal();
   },
@@ -1781,6 +1809,10 @@ const handlers = {
 
   puzzle(d) {
     updatePuzzle(d);
+  },
+
+  daily_done(d) {
+    if (daily) showDailyDone(d.score, d.reference);
   },
 
   challenge_done(d) {
@@ -2061,7 +2093,7 @@ $("cat").addEventListener("click", () => {
     me.name = name;
     showApp();
     void connect();
-  } else if (["race-", "solo-", "prize-", "custom-"].some((prefix) => GAME_ID.startsWith(prefix))) {
+  } else if (["race-", "solo-", "daily-", "prize-", "custom-"].some((prefix) => GAME_ID.startsWith(prefix))) {
     // A racer's, solo player's or challenger's world is theirs alone and already open: no "Join" step.
     void loaded.then(() => $("join-form").requestSubmit());
   }

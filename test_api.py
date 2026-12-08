@@ -15,7 +15,7 @@ from accounts import AccountStore
 from games import GameRegistry
 from recipes import load_recipes, parse_recipes
 from server import AlchemyServer
-from state import Challenge, GameError, GameState, Puzzle, Race, heartbeat
+from state import Challenge, DailyRun, GameError, GameState, Puzzle, Race, heartbeat
 from visitor import VisitorPolicy
 
 ROOT = Path(__file__).resolve().parent
@@ -109,6 +109,12 @@ class EventTests(unittest.TestCase):
         game.close("ann", False)
         for sub in subs:
             self.drain(sub, seen)
+        attempt = GameState(book, creator="ann", daily=DailyRun("2026-11-04", "easy", "steam", 1))
+        runner = attempt.join("ann")
+        sub = attempt.subscribe(runner.token)
+        tile = attempt.add_tile(runner.token, "water", 0.5, 0.5)
+        attempt.combine(runner.token, tile["id"], element="fire")
+        self.drain(sub, seen)
         solo = GameState(book, creator="ann", solo=lambda *args: ["found_10"])
         player = solo.join("ann")
         sub = solo.subscribe(player.token)

@@ -20,6 +20,8 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `/games` | `name` text or null |
 | `/games/resume` | `id` text or null |
 | `/solo/start` | (none) |
+| `/daily/start` | `tier` text or null, `fresh` true/false or null |
+| `/daily/reveal` | `tier` text or null |
 | `/prize/start` | (none) |
 | `/races` | `goal` text or null |
 | `/build/create` | `targets` list of text or null, `goal_count` whole number or null, `enable_solo_playbook` true/false or null, `starting_elements` list of text or null, `custom_elements` list of object or null, `custom_recipes` list of object or null, `limits` object or null, `proof_route` list of list of text or null, `allow_retry` true/false or null |
@@ -74,7 +76,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 
 | Event | Fields |
 |---|---|
-| `snapshot` | `challenge` ChallengeInfo or null, `puzzle` PuzzleInfo or null, `race` RaceInfo or null, `you` text, `now` whole number, `game` GameInfo, `genie` GenieStatus, `total` whole number, `elements` list of Element, `players` list of Seat, `tiles` list of Tile |
+| `snapshot` | `challenge` ChallengeInfo or null, `daily` DailyInfo or null, `puzzle` PuzzleInfo or null, `race` RaceInfo or null, `you` text, `now` whole number, `game` GameInfo, `genie` GenieStatus, `total` whole number, `elements` list of Element, `players` list of Seat, `tiles` list of Tile |
 | `ping` | `now` whole number |
 | `players` | `players` list of Seat |
 | `cursor` | `pid` text, `x` number or null, `y` number or null |
@@ -87,6 +89,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `discovered` | `id` text, `label` text, `emoji` text, `credit` text or null, `pic` text or null, `by` text or null, `rarity` "common" / "uncommon" / "rare" / "epic" or null, `pid` text or null, `found` whole number, `total` whole number, `unlocked` whole number or null |
 | `achievement` | `id` text, `icon` text, `title` text, `description` text |
 | `challenge_done` | `target` Element, `streak` whole number |
+| `daily_done` | `score` whole number, `reference` whole number or null, `target` Element |
 | `race_won` | `name` text |
 | `puzzle` | `code` text, `creator` text, `targets` list of Element, `goal_count` whole number or null, `combines` whole number, `max_combines` whole number or null, `seconds_left` whole number or null, `started` true/false, `won` true/false, `failed` true/false |
 | `genie` | `status` GenieStatus, `used_by` UsedBy or null |
@@ -105,6 +108,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `POST /games/resume` | `id` text, `url` text, `name` text |
 | `POST /solo/start` | `id` text, `url` text |
 | `POST /prize/start` | `id` text, `url` text |
+| `POST /daily/start` | `id` text, `url` text |
 | `POST /g/<id>/join` | `token` text, `pid` text, `name` text |
 | `POST /g/<id>/ticket` | `ticket` text |
 | `POST /g/<id>/end` | `saved` true/false |
@@ -127,6 +131,7 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 |---|---|
 | `ChallengeInfo` | `window` text, `target` Element, `colour` "green" / "yellow" / "orange" / "red", `closes_in` whole number, `done` true/false |
 | `Element` | `id` text, `label` text, `emoji` text, `credit` text or null, `pic` text or null, `by` text or null, `rarity` "common" / "uncommon" / "rare" / "epic" or null |
+| `DailyInfo` | `date` text, `tier` "easy" / "medium" / "hard", `target` Element, `reference` whole number or null, `starters` whole number, `done` whole number or null |
 | `RaceInfo` | `id` text, `goal` text, `goal_count` whole number, `target` Element or null |
 | `GameInfo` | `id` text, `name` text, `creator` text, `solo` true/false, `hints_left` whole number or null |
 | `GenieStatus` | `available` true/false, `element` text or null, `unlocked` true/false or null, `left` whole number or null, `total` whole number or null, `next_in` whole number or null |
@@ -142,4 +147,4 @@ extra fields are ignored. Requests from inside a game carry `player`, the token 
 | `Progress` | `found` whole number, `total` whole number, `locked` whole number, `categories` list of CategoryCount |
 | `CategoryCount` | `name` text, `found` whole number, `total` whole number |
 
-Replies of the account, prize challenge, built challenge, race, drafts, icon and operations requests have no model yet.
+Replies of the account, daily challenge, prize challenge, built challenge, race, drafts, icon and operations requests have no model yet.

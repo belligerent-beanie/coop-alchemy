@@ -120,6 +120,17 @@
     </div>
 
     <div class="home-panel" id="panel-challenges" role="tabpanel" aria-labelledby="home-tab-challenges" hidden>
+    <section id="daily" hidden>
+      <h2>Daily challenge <span id="daily-date" class="muted"></span> <span id="daily-streak" class="streak" hidden></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-daily" aria-expanded="false">?</button><span role="tooltip" id="tip-daily" class="help-pop">Everyone gets the same targets each day. Reach the target while unlocking as few elements as you can: fewer is a better score. No hints. Finishing on days in a row builds a streak.</span></span></h2>
+      <p class="muted">Start with the basic elements. Three difficulties, 3 attempts each per day.</p>
+      <div id="daily-tiers"></div>
+      <p id="daily-error" class="error" role="alert"></p>
+      <details id="daily-history">
+        <summary>Past days</summary>
+        <div id="daily-history-body" class="muted">Loading…</div>
+      </details>
+    </section>
+
     <section id="prize" hidden>
       <h2>Prize challenge <span id="prize-streak" class="streak" hidden></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-prize" aria-expanded="false">?</button><span role="tooltip" id="tip-prize" class="help-pop">A new prize every 12 hours, the same for everyone. You play on your own, starting from your Almanac, and make it to add a Prize Element to your Almanac. The face shows how hard it is for you. No hints. Winning on days in a row builds a streak.</span></span></h2>
       <p class="muted">Make the prize from what you have found. What you discover on the way stays yours.</p>
@@ -199,5 +210,6 @@
   <script src="/static/auth.js"></script>
   <script src="/static/prize-common.js"></script>
   <script src="/static/home.js"></script>
+  <script src="/static/daily.js"></script>
 </body>
 </html>
