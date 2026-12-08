@@ -129,14 +129,22 @@ for name in sys.argv[1:]:
 print(json.dumps(found))"""
 
 
+# the only names passed to the live Python; add a new dependency here when requirements.txt gains one
+ALLOWED_PACKAGES = ("annotated-types", "pydantic", "pydantic-core", "typing-extensions", "typing-inspection")
+
+
 def check_packages(dev_dir: Path, live_dir: Path) -> list[str]:
     """What keeps the live Python from running this code's requirements.txt; empty if nothing does."""
     wanted = pinned_packages(dev_dir / "requirements.txt")
     if not wanted:
         return []
+    unknown = sorted(set(wanted) - set(ALLOWED_PACKAGES))
+    if unknown:
+        return [f"requirements.txt names packages that ops/deploy.py does not allow: {', '.join(unknown)}"]
+    names = [name for name in ALLOWED_PACKAGES if name in wanted]
     python = live_python(live_dir)
     try:
-        result = subprocess.run([python, "-c", _ASK_VERSIONS, *wanted], capture_output=True, text=True, timeout=60)  # NOSONAR (no shell; names match [A-Za-z0-9_.-]+ and follow the -c script, so they are only its arguments)
+        result = subprocess.run([python, "-c", _ASK_VERSIONS, *names], capture_output=True, text=True, timeout=60)
         found = json.loads(result.stdout)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return [f"cannot run the live Python ({python}) to check its packages: {exc}"]

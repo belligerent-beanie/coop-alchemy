@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -172,8 +173,16 @@ class Scene:
           if (n.classList && n.classList.contains('toast')) window.__toasts.push(n.textContent); })))
           .observe(document.body, {childList: true, subtree: true}); })()""")
 
+def inside_cwd(path: str) -> Path:
+    """The real path of an output folder, refused unless it is inside the folder the tool was run from."""
+    resolved = os.path.realpath(path)
+    if not resolved.startswith(os.path.join(os.path.realpath(os.getcwd()), "")):
+        raise SystemExit(f"--out must be a folder inside {os.getcwd()}")
+    return Path(resolved)
+
+
 def run(out: Path, chrome_path: str, judge: bool) -> int:
-    out.mkdir(parents=True, exist_ok=True)  # NOSONAR (the output folder of a tool the developer runs by hand)
+    out.mkdir(parents=True, exist_ok=True)
     report = Report()
 
     def check(ok: bool, what: str, detail: str = "") -> None:
@@ -310,7 +319,7 @@ def run(out: Path, chrome_path: str, judge: bool) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check the game page on a failing network")
-    parser.add_argument("--out", default=str(ROOT / "net-check-out"))
+    parser.add_argument("--out", default="net-check-out")
     parser.add_argument("--chrome", help="path to chrome or msedge (found automatically if it is installed)")
     parser.add_argument("--report", action="store_true", help="only report what happens, without judging it")
     args = parser.parse_args()
@@ -318,7 +327,7 @@ def main() -> int:
     if chrome is None:
         print("no Chrome or Edge found: pass --chrome", file=sys.stderr)
         return 2
-    return run(Path(args.out), chrome, not args.report)
+    return run(inside_cwd(args.out), chrome, not args.report)
 
 
 if __name__ == "__main__":

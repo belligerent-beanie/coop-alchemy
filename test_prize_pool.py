@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from games import GameRegistry
 from ops import deploy
@@ -35,7 +37,8 @@ class StartTests(unittest.TestCase):
             path = Path(folder) / "pool.json"
             path.write_text(json.dumps({"elements": [{"label": "clay", "category": "x", "status": "added",
                                                       "made_by": [["water", "fire"]], "emoji": "c"}]}), encoding="utf-8")
-            registry = GameRegistry(book, pool=load_pool(path, book))
+            with mock.patch.dict(os.environ, {"ALCHEMY_DATA_DIR": folder}):
+                registry = GameRegistry(book, pool=load_pool(path, book))
         self.assertEqual(list(registry.pool), ["clay"])
 
 

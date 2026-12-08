@@ -384,7 +384,7 @@ python3 server.py [--host 0.0.0.0] [--port 8000]
 | `--challenges-file` | `challenges.json` next to `server.py` | The challenges players built and each player's saved play of them. |
 | `--daily-file` | `daily.json` next to `server.py` | Where the daily challenge's targets, attempts and scores are kept. |
 | `--profile-file` | `profiles.json` next to `server.py` | Each account's achievement counters and the achievements earned in shared games, prize challenges and races. |
-| `--pool-file` | `challenge_pool.json` next to a recipe file called `recipes.json` | The private pool of challenge prizes, kept out of git like the recipe book. A broken file stops the start; without one there are no prizes. |
+| `--pool-file` | `challenge_pool.json` next to a recipe file called `recipes.json` | The private pool of challenge prizes, kept out of git like the recipe book. A broken file stops the start; without one there are no prizes. The file must be inside the game's folder, the folder the server is started from, or `ALCHEMY_DATA_DIR`; anywhere else stops the start. |
 | `--solo-file` | `solo.json` next to `server.py` | Each account's solo-mode progress and whether it has found everything (which opens Create Recipes). |
 | `--snapshot-file` | `reload_snapshot.json` next to `server.py` | Where running games are parked during a reload. |
 | `--pid-file` | `alchemy.pid` next to `server.py` | Lets `reload.py` find the running server. |

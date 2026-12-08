@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from importlib import metadata
 from pathlib import Path
+from unittest import mock
 
 from ops import deploy
 
@@ -55,9 +56,17 @@ class LivePythonTests(unittest.TestCase):
 
     def test_another_version_and_a_missing_package_are_named(self) -> None:
         self.require("pydantic==0.0.1\nno-such-package-here==1.0\n")
-        problems = "\n".join(deploy.check_packages(self.dev, self.live))
+        with mock.patch.object(deploy, "ALLOWED_PACKAGES", ("pydantic", "no-such-package-here")):
+            problems = "\n".join(deploy.check_packages(self.dev, self.live))
         self.assertIn(f"pydantic {metadata.version('pydantic')} is installed, 0.0.1 is required", problems)
         self.assertIn("no-such-package-here is not installed", problems)
+
+    def test_a_package_that_is_not_allowed_is_refused(self) -> None:
+        self.require("something-else==1.0\n")
+        self.assertIn("does not allow: something-else", "\n".join(deploy.check_packages(self.dev, self.live)))
+
+    def test_every_required_package_is_allowed(self) -> None:
+        self.assertLessEqual(set(deploy.pinned_packages(REQUIREMENTS)), set(deploy.ALLOWED_PACKAGES))
 
     def test_the_live_folders_own_python_is_asked(self) -> None:
         self.require("pydantic==0.0.1\n")

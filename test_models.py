@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from pydantic import ValidationError
 
@@ -103,7 +105,8 @@ class PoolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "pool.json"
             path.write_text(json.dumps(POOL_DATA), encoding="utf-8")
-            pool = load_pool(path, self.book)
+            with mock.patch.dict(os.environ, {"ALCHEMY_DATA_DIR": folder}):
+                pool = load_pool(path, self.book)
         self.assertEqual(list(pool), ["brick", "wall", "idea"])
         self.assertIsInstance(pool["brick"], PoolEntry)
         self.assertEqual((pool["brick"].emoji, pool["brick"].vagueness, pool["wall"].vagueness), ("", 1, 3))
@@ -120,6 +123,14 @@ class PoolTests(unittest.TestCase):
         self.assertIn("already in the recipe book", self.problems(lambda e: e[2].update(label="Mud")))
         self.assertIn("listed twice", self.problems(lambda e: e[2].update(label="Brick")))
         self.assertIn("whitespace", self.problems(lambda e: e[2].update(label="idea ")))
+
+    def test_a_file_outside_the_approved_folders_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "pool.json"
+            path.write_text(json.dumps(POOL_DATA), encoding="utf-8")
+            with mock.patch.dict(os.environ, {"ALCHEMY_DATA_DIR": ""}), self.assertRaises(PoolError) as caught:
+                load_pool(path, self.book)
+        self.assertIn("outside the folders", str(caught.exception.problems))
 
     def test_an_invalid_or_unreadable_file_raises(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
