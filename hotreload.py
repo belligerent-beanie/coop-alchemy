@@ -50,7 +50,11 @@ def restore_snapshot(path: str | Path, registry: GameRegistry, accounts: Account
     A used snapshot is renamed to <name>.last (kept as a backup until the next reload); one that
     cannot be read is renamed to <name>.bad so it can be looked at, and the server starts empty.
     """
-    path = Path(approved(path))
+    try:
+        path = Path(approved(path))
+    except OSError as exc:
+        print(f"not using the reload snapshot: {exc}", file=sys.stderr)
+        return None
     if not path.is_file():
         return None
     try:

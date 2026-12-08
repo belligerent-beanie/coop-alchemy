@@ -1,6 +1,6 @@
 """Keeps the files a command-line option names inside folders this project works with.
 
-Approved: the game's own folder, the folder the command was started from, ALCHEMY_DATA_DIR, the live folder
+Approved: the game's own folder, the folder the command was started from (not the home folder or above), ALCHEMY_DATA_DIR, the live folder
 (ALCHEMY_LIVE_DIR, or coop-alchemy-live next to this one) and the system's temporary folder.
 """
 from __future__ import annotations
@@ -19,7 +19,11 @@ def approved(path: str | Path) -> str:
     resolved = os.path.realpath(path)
     here = os.path.dirname(os.path.abspath(__file__))
     live = os.environ.get("ALCHEMY_LIVE_DIR") or os.path.join(os.path.dirname(here), "coop-alchemy-live")
-    for folder in (here, os.getcwd(), os.environ.get("ALCHEMY_DATA_DIR"), live, tempfile.gettempdir()):
+    # started from the drive root or from a folder that holds the home folder, "the current folder" would approve everything
+    cwd = os.path.realpath(os.getcwd())
+    if os.path.join(os.path.realpath(os.path.expanduser("~")), "").startswith(os.path.join(cwd, "")):
+        cwd = ""
+    for folder in (here, cwd, os.environ.get("ALCHEMY_DATA_DIR"), live, tempfile.gettempdir()):
         if not folder:
             continue
         root = os.path.realpath(folder)

@@ -123,7 +123,10 @@ def restore(backups_dir: Path, name: str, data_dir: Path, port: int = 8000, forc
         raise BackupError(f"there is no backup called {name!r}")
     if not force and server_is_running(port):
         raise BackupError(f"a server is running on port {port}: stop it first, or its next save would overwrite the restore")
-    data_dir = Path(approved(data_dir))
+    try:
+        data_dir = Path(approved(data_dir))
+    except OSError as exc:
+        raise BackupError(str(exc)) from exc
     if data_dir.is_dir():
         make_backup(data_dir, backups_dir, "pre-restore")
     data_dir.mkdir(parents=True, exist_ok=True)
