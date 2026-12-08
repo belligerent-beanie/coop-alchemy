@@ -84,7 +84,7 @@ class StoreTests(unittest.TestCase):
         self.assertIn("more elements than the players start with", self.refused(400, targets=[], goal_count=4))
         self.assertIn("needs a combination", self.refused(400, targets=["custom:1"],
                                                           custom_elements=[{"id": "custom:1", "label": "Hell"}]))
-        for label in (" Hell", "He\nll", "He‮ll"):
+        for label in (" Hell", "He\nll", "He\u202ell"):
             self.assertIn("ordinary text", self.refused(400, custom_elements=[{"id": "custom:1", "label": label}]))
 
     def test_an_invented_element_can_be_the_goal(self) -> None:

@@ -173,7 +173,7 @@ class Scene:
           .observe(document.body, {childList: true, subtree: true}); })()""")
 
 def run(out: Path, chrome_path: str, judge: bool) -> int:
-    out.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)  # NOSONAR (the output folder of a tool the developer runs by hand)
     report = Report()
 
     def check(ok: bool, what: str, detail: str = "") -> None:

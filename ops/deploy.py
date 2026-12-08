@@ -136,7 +136,7 @@ def check_packages(dev_dir: Path, live_dir: Path) -> list[str]:
         return []
     python = live_python(live_dir)
     try:
-        result = subprocess.run([python, "-c", _ASK_VERSIONS, *wanted], capture_output=True, text=True, timeout=60)
+        result = subprocess.run([python, "-c", _ASK_VERSIONS, *wanted], capture_output=True, text=True, timeout=60)  # NOSONAR (no shell; names match [A-Za-z0-9_.-]+ and follow the -c script, so they are only its arguments)
         found = json.loads(result.stdout)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return [f"cannot run the live Python ({python}) to check its packages: {exc}"]

@@ -99,7 +99,7 @@ def find_pool_problems(data: Any, book: RecipeBook) -> list[str]:
 def load_pool(path: str | Path, book: RecipeBook) -> dict[str, PoolEntry]:
     """{element id: entry}, in file order; raises PoolError."""
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"))  # NOSONAR (the path is a server start-up option or next to the recipe file, never request data)
     except (OSError, ValueError) as exc:
         raise PoolError([f"cannot read {path}: {exc}"]) from exc
     problems, entries = _inspect(data, book)
