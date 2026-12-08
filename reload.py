@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 from ops.supervise import pid_alive, request, supervisor_running
+from safepaths import approved
 
 BASE_DIR = Path(__file__).resolve().parent
 CHECK = ("import server, state, games, accounts, saves, hotreload, hints, recipes;"
@@ -44,7 +45,7 @@ def main(argv: list[str]) -> int:
               "ops/supervise.py (see ops/install_supervisor.py), or stop and start it.", file=sys.stderr)
         return 1
     try:
-        info = json.loads(Path(args.pid_file).read_text(encoding="utf-8"))
+        info = json.loads(Path(approved(args.pid_file)).read_text(encoding="utf-8"))
         pid, snapshot = int(info["pid"]), Path(info["snapshot"])
     except (OSError, ValueError, KeyError, TypeError):
         print(f"could not read {args.pid_file}: is the server running from this folder?", file=sys.stderr)

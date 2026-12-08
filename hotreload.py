@@ -22,6 +22,7 @@ from typing import Any
 
 from accounts import AccountStore
 from games import GameRegistry
+from safepaths import approved
 
 SNAPSHOT_VERSION = 1
 MAX_SNAPSHOT_AGE = 600.0  # a snapshot older than this (seconds) is ignored at startup
@@ -29,7 +30,7 @@ MAX_SNAPSHOT_AGE = 600.0  # a snapshot older than this (seconds) is ignored at s
 
 def write_snapshot(path: str | Path, registry: GameRegistry, accounts: AccountStore) -> None:
     """Write the snapshot atomically (readable only by you: it holds login tokens)."""
-    path = Path(path)
+    path = Path(approved(path))
     data = {
         "version": SNAPSHOT_VERSION,
         "written": time.time(),
@@ -49,7 +50,7 @@ def restore_snapshot(path: str | Path, registry: GameRegistry, accounts: Account
     A used snapshot is renamed to <name>.last (kept as a backup until the next reload); one that
     cannot be read is renamed to <name>.bad so it can be looked at, and the server starts empty.
     """
-    path = Path(path)
+    path = Path(approved(path))
     if not path.is_file():
         return None
     try:

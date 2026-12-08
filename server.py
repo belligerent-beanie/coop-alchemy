@@ -156,6 +156,7 @@ from profiles import ProfileStore, profile_loop
 from ratelimit import ACTION_BURST, ACTION_RATE, MOTION_BURST, MOTION_RATE, TokenBuckets
 from recipes import RecipeError, load_recipes
 from reports import REASONS, ReportStore, clean_note
+from safepaths import approved
 from saves import SaveStore
 from solo import SoloStore
 from state import GameError, GameState, heartbeat, stamp
@@ -1987,7 +1988,7 @@ def write_pid_file(path: str, args: argparse.Namespace) -> None:
     info = {"pid": os.getpid(), "python": sys.executable, "recipes": args.recipes,
             "snapshot": args.snapshot_file}
     try:
-        Path(path).write_text(json.dumps(info), encoding="utf-8")
+        Path(approved(path)).write_text(json.dumps(info), encoding="utf-8")
     except OSError as exc:
         print(f"warning: could not write {path}: {exc} (reload.py will not work)", file=sys.stderr)
 
@@ -2062,9 +2063,9 @@ def run(server: AlchemyServer, registry: GameRegistry, accounts: AccountStore, a
         registry.flush()
         server.server_close()
         try:
-            info = json.loads(Path(args.pid_file).read_text(encoding="utf-8"))
+            info = json.loads(Path(approved(args.pid_file)).read_text(encoding="utf-8"))
             if info.get("pid") == os.getpid():
-                Path(args.pid_file).unlink()
+                Path(approved(args.pid_file)).unlink()
         except (OSError, ValueError):
             pass
     return 0

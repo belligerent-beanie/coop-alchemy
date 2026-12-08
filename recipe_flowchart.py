@@ -36,6 +36,7 @@ from pathlib import Path
 
 from hints import find_element
 from recipes import RecipeBook, RecipeError, depths, load_recipes
+from safepaths import approved
 
 MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs"
 
@@ -266,14 +267,14 @@ def main(argv: list[str]) -> int:
         dot = build_dot(book, direction=args.direction, tiers=args.tiers, focus=target)
         try:
             if args.dot:
-                Path(args.dot).write_text(dot, encoding="utf-8")
+                Path(approved(args.dot)).write_text(dot, encoding="utf-8")
             if args.svg:
                 program = shutil.which("dot")
                 if program is None:
                     print("Graphviz is not installed, so the SVG can't be made. Install it from graphviz.org "
                           "(macOS: brew install graphviz), then run this again. The .mmd file is still written.",
                           file=sys.stderr)
-                    Path(args.output).write_text(chart, encoding="utf-8")
+                    Path(approved(args.output)).write_text(chart, encoding="utf-8")
                     return 1
                 done = subprocess.run([program, "-Tsvg", "-o", args.svg], input=dot, text=True,
                                       encoding="utf-8", capture_output=True)
@@ -284,9 +285,9 @@ def main(argv: list[str]) -> int:
             print(f"cannot write the output: {exc}", file=sys.stderr)
             return 1
     try:
-        Path(args.output).write_text(chart, encoding="utf-8")
+        Path(approved(args.output)).write_text(chart, encoding="utf-8")
         if args.html:
-            Path(args.html).write_text(html_page(chart, "Recipe flowchart"), encoding="utf-8")
+            Path(approved(args.html)).write_text(html_page(chart, "Recipe flowchart"), encoding="utf-8")
     except OSError as exc:
         print(f"cannot write the output: {exc}", file=sys.stderr)
         return 1

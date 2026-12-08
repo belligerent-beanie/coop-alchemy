@@ -1,24 +1,26 @@
-"""touch_check.py runs what --chrome names, so only browser names are accepted."""
+"""touch_check.py only runs browsers from its own list, whatever --chrome says."""
 from __future__ import annotations
 
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from touch_check import find_chrome
+import touch_check
 
 
 class FindChromeTests(unittest.TestCase):
-    def test_a_browser_name_is_accepted_and_another_program_is_refused(self) -> None:
+    def test_only_a_listed_browser_is_returned(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            for name in ("chrome.exe", "google-chrome-stable", "microsoft-edge"):
-                path = Path(folder) / name
-                path.write_bytes(b"")
-                self.assertEqual(find_chrome(str(path)), str(path))
-            other = Path(folder) / "cmd.exe"
+            listed, other = Path(folder) / "chrome", Path(folder) / "other" / "chrome"
+            other.parent.mkdir()
+            listed.write_bytes(b"")
             other.write_bytes(b"")
-            with self.assertRaises(SystemExit):
-                find_chrome(str(other))
+            with mock.patch.object(touch_check, "CHROME_PATHS", (str(listed),)), \
+                    mock.patch.object(touch_check.shutil, "which", return_value=None):
+                self.assertEqual(touch_check.find_chrome(str(listed)), str(listed))
+                with self.assertRaises(SystemExit):
+                    touch_check.find_chrome(str(other))
 
 
 if __name__ == "__main__":

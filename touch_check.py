@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT))
 from accounts import AccountStore  # noqa: E402
 from bench_cursor import free_port, server_command, wait_up  # noqa: E402
 from recipes import load_recipes  # noqa: E402
+from safepaths import approved  # noqa: E402
 
 IPHONE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
              "Version/17.0 Mobile/15E148 Safari/604.1")
@@ -51,18 +52,21 @@ CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
                 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
-# the only file names --chrome accepts, as a guard against running some other program by mistake (it checks the name only)
-BROWSER_NAMES = ("chrome", "chrome.exe", "msedge", "msedge.exe", "chromium", "chromium-browser", "google-chrome",
-                 "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable", "Google Chrome", "Microsoft Edge")
+# the browser names looked up on PATH, besides the install locations in CHROME_PATHS
+BROWSER_NAMES = ("chrome", "msedge", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
+                 "microsoft-edge", "microsoft-edge-stable")
 
 
 def find_chrome(explicit: str | None = None) -> str | None:
-    if explicit and os.path.basename(explicit) not in BROWSER_NAMES:
-        raise SystemExit(f"--chrome must point at Chrome, Chromium or Edge, not {os.path.basename(explicit)}")
-    for candidate in ([explicit] if explicit else []) + list(CHROME_PATHS) + [shutil.which("chrome") or "", shutil.which("chromium") or ""]:
-        if candidate and Path(candidate).is_file():
+    """A browser from the known list. --chrome only chooses among them: the list's own entry is what gets run."""
+    known = [c for c in [*CHROME_PATHS, *(shutil.which(name) or "" for name in BROWSER_NAMES)] if c and Path(c).is_file()]
+    if not explicit:
+        return known[0] if known else None
+    wanted = os.path.normcase(os.path.realpath(explicit))
+    for candidate in known:
+        if os.path.normcase(os.path.realpath(candidate)) == wanted:
             return candidate
-    return None
+    raise SystemExit(f"--chrome is not a known Chrome, Chromium or Edge install: {explicit} (add it to CHROME_PATHS)")
 
 
 # ---- a minimal WebSocket client (RFC 6455), just enough for the DevTools Protocol -----------------------------------------
@@ -194,7 +198,7 @@ class Chrome:
 
     def screenshot(self, path: Path) -> None:
         data = self.call("Page.captureScreenshot", format="png")["data"]
-        path.write_bytes(base64.b64decode(data))
+        Path(approved(path)).write_bytes(base64.b64decode(data))
 
     def emulate(self, width: int, height: int, *, phone: bool) -> None:
         """A phone (mobile screen, touch, iPhone user agent) or a plain desktop window."""
@@ -343,6 +347,7 @@ def discover_elements(api: Api, slug: str, token: str, starters: list[str], want
 
 
 def run(out: Path, chrome_path: str) -> int:
+    out = Path(approved(out))
     out.mkdir(parents=True, exist_ok=True)
     report = Report()
     tmp = tempfile.TemporaryDirectory()

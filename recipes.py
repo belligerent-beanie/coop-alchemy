@@ -35,6 +35,7 @@ from pydantic import ConfigDict, Field, StringConstraints, ValidationError
 from pydantic.dataclasses import dataclass as strict_dataclass
 
 from models import Authored
+from safepaths import approved
 
 MAX_ID_LEN = 64
 
@@ -265,7 +266,7 @@ def parse_recipes(data: Any) -> RecipeBook:
 
 def load_recipes(path: str | Path) -> RecipeBook:
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(approved(path)).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise RecipeError([f"cannot read {path}: {exc}"]) from exc
     return parse_recipes(data)
