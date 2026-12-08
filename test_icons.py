@@ -303,5 +303,15 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(status, 400)                                                       # every other route keeps the small limit
 
 
+class IconFilePathTests(unittest.TestCase):
+    def test_a_name_cannot_lead_outside_the_icon_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            outside = Path(folder) / "keep.png"
+            outside.write_bytes(b"x")
+            store = IconStore(Path(folder) / "icons.json", Path(folder) / "files")
+            store._drop_file("../keep")
+            self.assertTrue(outside.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
