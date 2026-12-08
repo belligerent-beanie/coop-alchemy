@@ -51,9 +51,9 @@ CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
                 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
-# the only programs --chrome may name: the value is run as a command
+# the only file names --chrome accepts, as a guard against running some other program by mistake (it checks the name only)
 BROWSER_NAMES = ("chrome", "chrome.exe", "msedge", "msedge.exe", "chromium", "chromium-browser", "google-chrome",
-                 "Google Chrome", "Microsoft Edge")
+                 "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable", "Google Chrome", "Microsoft Edge")
 
 
 def find_chrome(explicit: str | None = None) -> str | None:
