@@ -12,7 +12,6 @@ from typing import Any
 from achievements import ACHIEVEMENTS, Progress, earned_ids
 from emotes import EMOTE_IDS, EMOTES
 from games import GameRegistry
-from hints import MAX_HINTS
 from solo import SoloStore
 from state import GameError, GameState
 from test_coop import RECIPES, drain, load_recipes, names
@@ -239,7 +238,7 @@ class SoloHintTests(unittest.TestCase):
         with self.assertRaises(GameError) as caught:
             game.hint(token, "try")
         self.assertEqual(caught.exception.status, 429)
-        self.assertIn("daily challenge", caught.exception.message)   # the error says how to earn more
+        self.assertIn("new Almanac level", caught.exception.message)   # the error says how to earn more
         self.day[0] = "2026-11-08"                                   # a new day gives nothing
         with self.assertRaises(GameError):
             game.hint(token, "try")
@@ -267,17 +266,6 @@ class SoloHintTests(unittest.TestCase):
             "complete": False, "game": {"discovered": {}, "hints": {"day": "2026-11-06", "used": 1, "total": 5}}}}}), encoding="utf-8")
         game, token = self.start()
         self.assertEqual(game._hints_left(), 3)
-
-    def test_rewards_need_a_streak_pay_once_per_challenge_and_stop_at_the_cap(self) -> None:
-        store = SoloStore(None)
-        self.assertIsNone(store.reward_hint("Alice", "2026-11-07:easy", 1))     # no streak yet
-        self.assertEqual(store.hints("Alice"), 3)
-        self.assertEqual(store.reward_hint("Alice", "2026-11-07:easy", 2), 4)
-        self.assertIsNone(store.reward_hint("Alice", "2026-11-07:easy", 5))     # the same challenge never pays twice
-        self.assertEqual(store.reward_hint("alice", "2026-11-07:hard", 3), 5)   # another tier does; names ignore case
-        for i in range(200):
-            store.reward_hint("Alice", f"2026-12-{i}:easy", 9)
-        self.assertEqual(store.hints("Alice"), MAX_HINTS)
 
     def test_spending_the_last_hint_is_refused(self) -> None:
         store = SoloStore(None)

@@ -22,12 +22,14 @@ from pathlib import Path
 
 from hints import find_element
 from recipes import depths, find_problems, parse_recipes
+from safepaths import approved
 from state import TIME
 
 
 def main(argv: list[str]) -> int:
     path = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parent / "recipes.json"
     try:
+        path = Path(approved(path))
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"ERROR cannot read {path}: {exc}")

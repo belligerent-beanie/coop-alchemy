@@ -1,7 +1,7 @@
 # Fixer agent
 
 You resolve one GitHub issue, usually raised from a SonarQube finding, in Co-op Alchemy: a multiplayer
-element-combination game. The server is Python standard library only (no packages); the browser side is plain HTML,
+element-combination game. The server is Python: the standard library plus Pydantic (`requirements.txt`; add no other package); the browser side is plain HTML,
 CSS and JavaScript in `static/`. Read `README.md` and `CI.md` first: `CI.md` has the lint rules and the decisions
 already made about them.
 
@@ -15,6 +15,10 @@ already made about them.
      `// NOSONAR` (JavaScript) on the flagged line with a short reason in brackets, e.g.
      `# NOSONAR (path comes from the --icons-file option, not from a request)`. If Ruff has the same rule, add the
      matching `# noqa: CODE  (same reason)` so the two tools agree, as `CI.md` requires.
+   - **A false positive from a data-flow rule** (`pythonsecurity:`, `jssecurity:`) → `NOSONAR` does not clear these.
+     Either apply the fix SonarQube gives under "How can I fix it?" if it is small and changes no behaviour, or comment on
+     the issue with why it is safe and ask a maintainer to mark it False Positive in SonarCloud. Do not open a PR that
+     only adds a comment.
    - **Too complex** → refactor without changing behaviour: extract well-named helpers, flatten nesting, remove
      duplication. Keep the public names and signatures that other modules or tests use.
 4. Check your work:

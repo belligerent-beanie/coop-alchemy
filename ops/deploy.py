@@ -8,7 +8,7 @@
 
 The steps, in order (any failure stops everything before the live server is touched, except the last two):
   1. the development folder is clean and on `main`, and the live folder can simply move forward to it
-  2. every test file passes
+  2. the live server's Python has the packages in requirements.txt, at those versions; then every test file passes
   3. a smoke test of the new code on a scratch copy of the server (ops/smoke_test.py)
   4. a "pre-deploy" backup of the live data (ops/backup.py)
   5. the live folder is moved forward to `main`
@@ -23,6 +23,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,7 +44,7 @@ from ops import smoke_test, supervise  # noqa: E402
 SLOW_TESTS = ("test_aigen.py",)
 # The private recipe book and pictures are not in git, but they were once, and an old commit still has them. Moving the live folder
 # onto a commit that no longer has them would make git delete them, and moving it onto an old one would put old copies back.
-PRIVATE_PATHS = ("recipes.json", "recipes.mmd", "recipes.svg", "recipes.html", "static/elements")
+PRIVATE_PATHS = ("recipes.json", "challenge_pool.json", "recipes.mmd", "recipes.svg", "recipes.html", "static/elements")
 KEEP_DIR = ".deploy-keep"
 
 
@@ -100,6 +101,60 @@ def run_all_tests(dev_dir: Path, quick: bool = False) -> list[str]:
             tail = [line for line in (result.stderr or result.stdout).strip().splitlines() if line][-3:]
             failures.append(f"{path.name}: " + " | ".join(tail))
     return failures
+
+
+def pinned_packages(requirements: Path) -> dict[str, str]:
+    """{package: version} for every "name==version" line of a requirements file ({} if there is no file)."""
+    if not requirements.is_file():
+        return {}
+    return dict(re.findall(r"^([A-Za-z0-9_.-]+)==([^\s\\;]+)", requirements.read_text(encoding="utf-8"), re.MULTILINE))
+
+
+def live_python(live_dir: Path) -> str:
+    """The Python the live server runs on: the one named in the live folder's python-path.txt, otherwise this one."""
+    named = live_dir / "python-path.txt"
+    text = named.read_text(encoding="utf-8-sig").strip() if named.is_file() else ""
+    return text or sys.executable
+
+
+# printed by the live Python: the installed version of each package named on its command line, or null
+_ASK_VERSIONS = """import json, sys
+from importlib import metadata
+found = {}
+for name in sys.argv[1:]:
+    try:
+        found[name] = metadata.version(name)
+    except metadata.PackageNotFoundError:
+        found[name] = None
+print(json.dumps(found))"""
+
+
+# the only names passed to the live Python; add a new dependency here when requirements.txt gains one
+ALLOWED_PACKAGES = ("annotated-types", "pydantic", "pydantic-core", "typing-extensions", "typing-inspection")
+
+
+def check_packages(dev_dir: Path, live_dir: Path) -> list[str]:
+    """What keeps the live Python from running this code's requirements.txt; empty if nothing does."""
+    wanted = pinned_packages(dev_dir / "requirements.txt")
+    if not wanted:
+        return []
+    unknown = sorted(set(wanted) - set(ALLOWED_PACKAGES))
+    if unknown:
+        return [f"requirements.txt names packages that ops/deploy.py does not allow: {', '.join(unknown)}"]
+    names = [name for name in ALLOWED_PACKAGES if name in wanted]
+    python = live_python(live_dir)
+    try:
+        result = subprocess.run([python, "-c", _ASK_VERSIONS, *names], capture_output=True, text=True, timeout=60)
+        found = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return [f"cannot run the live Python ({python}) to check its packages: {exc}"]
+    problems = []
+    for name, version in wanted.items():
+        if found.get(name) is None:
+            problems.append(f"{name} is not installed in {python} ({version} is required)")
+        elif found[name] != version:
+            problems.append(f"{name} {found[name]} is installed, {version} is required ({python})")
+    return problems
 
 
 def check_health(port: int, seconds: float = HEALTH_SECONDS) -> str | None:
@@ -167,6 +222,7 @@ class Deployer:
     quick: bool = False
     dry_run: bool = False
     say: Callable[[str], None] = print
+    packages: Callable[[], list[str]] | None = None
     run_tests: Callable[[], list[str]] | None = None
     smoke: Callable[[], list[str]] | None = None
     backup: Callable[[], object] | None = None
@@ -176,6 +232,7 @@ class Deployer:
     notes: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        self.packages = self.packages or (lambda: check_packages(self.dev_dir, self.live_dir))
         self.run_tests = self.run_tests or (lambda: run_all_tests(self.dev_dir, self.quick))
         self.smoke = self.smoke or (lambda: smoke_test.run(self.dev_dir))
         self.backup = self.backup or self._default_backup
@@ -221,7 +278,7 @@ class Deployer:
 
     def deploy(self) -> bool:
         """Run the whole deploy. Returns True if the live server is now running the new commit (or already was)."""
-        assert self.run_tests and self.smoke and self.backup and self.restart and self.healthy
+        assert self.packages and self.run_tests and self.smoke and self.backup and self.restart and self.healthy
         try:
             current, target = self.preflight()
         except DeployError as exc:
@@ -232,6 +289,14 @@ class Deployer:
             return True
         self.say(f"Deploying {self._short(current)} -> {self._short(target)} "
                  f"({git(self.dev_dir, 'log', '--oneline', f'{current}..{target}').count(chr(10)) + 1} commit(s))")
+
+        missing = self.packages()
+        if missing:
+            for line in missing:
+                self.say(f"  FAIL {line}")
+            self.say("NOT DEPLOYED: the live Python lacks packages. Install them with that Python: "
+                     "-m pip install --require-hashes --only-binary :all: -r requirements.txt. The live server was not touched.")
+            return False
 
         self.say("1/6 running the tests ...")
         failures = self.run_tests()

@@ -1,5 +1,7 @@
 # The recipe book and the artists' element pictures are private: they are not in the repository (see README "The recipe book")
 recipes.json
+# elements taken out of the book, with the recipes that made them: as private as the book
+challenge_pool.json
 recipes.mmd
 recipes.svg
 recipes.html
@@ -13,6 +15,8 @@ saves/
 *.pem
 drafts.json
 daily.json
+prizes.json
+challenges.json
 solo.json
 profiles.json
 reload_snapshot.json*
@@ -47,13 +51,9 @@ icon_files/
 # playwright-cli page snapshots and session files
 .playwright-cli/
 
-# the Chrome extension build (extension/build.mjs) and its test builds
-extension/dist/
-extension/dist-test/
-extension/*.zip
-
 # Tooling output (see CI.md)
 .coverage
 coverage.xml
 ruff-report.json
 .ruff_cache/
+net-check-out/

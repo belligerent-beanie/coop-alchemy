@@ -103,6 +103,14 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(backup.main(base), 1)  # a damaged file is reported, not preserved
 
 
+class TestFileTests(unittest.TestCase):
+    def test_every_test_file_runs_its_tests_when_started_directly(self) -> None:
+        """ops/deploy.py starts each file on its own: one without this block would pass having run nothing."""
+        folder = Path(__file__).resolve().parent
+        silent = [p.name for p in sorted(folder.glob("test_*.py")) if '\nif __name__ == "__main__":\n' not in p.read_text(encoding="utf-8")]
+        self.assertEqual(silent, [])
+
+
 class ProbeTests(unittest.TestCase):
     def serve(self, routes: dict[str, tuple[int, bytes]]) -> int:
         class Handler(BaseHTTPRequestHandler):

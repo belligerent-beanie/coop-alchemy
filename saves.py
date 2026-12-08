@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+import records
 from state import GameError, GameState
 
 SAVE_TTL_SECONDS = 3 * 24 * 3600
@@ -43,30 +44,42 @@ class SaveStore:
             return None
         return self.directory / f"{slug}.json"
 
-    def _read(self, path: Path) -> dict[str, Any] | None:
-        """The saved data, or None if the file is missing, unreadable or expired (expired files are deleted)."""
+    def _read(self, path: Path, damaged_too: bool = False) -> dict[str, Any] | None:
+        """The saved data, or None if the file is missing, unreadable or expired (expired files are deleted).
+
+        A save that does not fit records.SavedGame is left on disk and not offered; `damaged_too` returns it as well, for erasing
+        an account's name from it."""
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return None
         except (OSError, ValueError):
             return None
-        if not isinstance(data, dict) or not isinstance(data.get("saved_at"), (int, float)):
+        if not isinstance(data, dict):
             return None
+        if not isinstance(data.get("saved_at"), (int, float)):
+            records.warn("saved game", path.stem, records.problem(records.SavedGame, data) or "saved_at")
+            return data if damaged_too else None
         if self._now() - data["saved_at"] >= self.ttl:
             try:
                 path.unlink()
             except OSError:
                 pass
             return None
+        why = records.problem(records.SavedGame, data)
+        if why is not None:
+            records.warn("saved game", path.stem, why)
+            return data if damaged_too else None
         return data
 
-    def _all(self) -> list[dict[str, Any]]:
+    def _all(self, damaged_too: bool = False) -> list[dict[str, Any]]:
         if self.directory is None or not self.directory.is_dir():
             return []
         found = []
         for path in sorted(self.directory.glob("*.json")):
-            data = self._read(path)
+            data = self._read(path, damaged_too)
+            if data is not None and damaged_too:
+                data["slug"] = path.stem   # erasing must reach the file whatever it says about itself
             if data is not None and isinstance(data.get("slug"), str) and path.stem == data["slug"]:
                 found.append(data)
         return found
@@ -79,6 +92,10 @@ class SaveStore:
             raise GameError(409, "saving is switched off on this server")
         data = game.export()
         data["saved_at"] = self._now()
+        why = records.problem(records.SavedGame, data)
+        if why is not None:   # a fault in this program: a save that could never be resumed is no save
+            records.warn("saved game (about to be written)", game.slug, why)
+            raise GameError(500, "the game could not be saved (see the server console)")
         tmp = path.with_name(path.name + ".tmp")
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -124,7 +141,7 @@ class SaveStore:
         Returns the ids of the games removed. Players who shared a game lose it too.
         """
         removed = []
-        for data in self._all():
+        for data in self._all(damaged_too=True):
             if self.has_player(data, username):
                 path = self._path(data["slug"])
                 if path is not None:
@@ -145,7 +162,7 @@ class SaveStore:
         """
         wanted = normalise(username)
         deleted, rewritten = [], []
-        for data in self._all():
+        for data in self._all(damaged_too=True):
             if not self.has_player(data, username):
                 continue
             path = self._path(data["slug"])

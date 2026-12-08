@@ -1,11 +1,11 @@
-# Tooling configuration only: Co-op Alchemy is not a pip-installable package (it is stdlib-only, see requirements.txt).
+# Tooling configuration only: Co-op Alchemy is not a pip-installable package (its packages are in requirements.txt).
 # Ruff is the single authority for Python lint. CI fails on any Ruff finding, and SonarQube imports the same Ruff
 # report (see sonar-project.properties) so the two tools cannot disagree about what is a lint error.
 
 [tool.ruff]
 target-version = "py310"          # README: Python 3.10 or newer
 line-length = 130                 # the codebase's existing width; formatting is not enforced
-extend-exclude = ["_private-backup-*", "_transfer", "touch-check-output", "extension", "design", "static"]
+extend-exclude = ["_private-backup-*", "_transfer", "touch-check-output", "design", "static"]
 
 [tool.ruff.lint]
 select = [
@@ -27,13 +27,14 @@ ignore = [
 "test_*.py" = ["S"]                  # tests build fake passwords, shell out and use random on purpose
 "bench_*.py" = ["S"]                 # load/benchmark tools, not shipped code
 "touch_check.py" = ["S", "E731"]   # (E731: a lambda wrapping a JS snippet reads better than a def)
+"net_check.py" = ["S"]             # a developer tool like touch_check.py: throwaway accounts, fixed commands
 "ops/*" = ["S603", "S607"]          # operator tools run fixed argument lists (git, schtasks, python), never user input
 "recipe_flowchart.py" = ["S603"]
 "reload.py" = ["S603"]
 
 [tool.coverage.run]
 source = ["."]
-omit = ["test_*.py", "bench_*.py", "touch_check.py", "_private-backup-*/*", "_transfer/*", "extension/*", "design/*", "ops/*"]
+omit = ["test_*.py", "bench_*.py", "touch_check.py", "net_check.py", "_private-backup-*/*", "_transfer/*", "design/*", "ops/*"]
 branch = true
 
 [tool.coverage.report]

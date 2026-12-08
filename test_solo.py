@@ -95,7 +95,8 @@ class SoloGameTests(unittest.TestCase):
         self.registry.start_solo("Alice")
         self.assertEqual(self.registry.solo.delete_user("Alice"), 1)
         self.assertEqual(self.registry.solo.delete_user("Alice"), 0)
-        self.assertEqual(self.registry.solo_status("Alice"), {"found": 0, "total": 0, "complete": False, "hints": 3})
+        self.assertEqual(self.registry.solo_status("Alice"), {"found": 0, "total": 0, "complete": False, "hints": 3,
+                                                             "level": 1, "almanac_size": 4, "prizes": 0})
 
     def test_a_solo_game_survives_a_hot_reload(self) -> None:
         game = self.registry.start_solo("Alice")
@@ -112,11 +113,11 @@ class SoloGameTests(unittest.TestCase):
 class FreeElementTests(unittest.TestCase):
     @unittest.skipUnless((Path(__file__).resolve().parent / "recipes.json").is_file(), "the private recipe book is not in this checkout")
     def test_elements_that_need_time_count_towards_the_total(self) -> None:
-        """Time is handed out free at 100 elements, and ruins and archeologist are made from it: they must be findable."""
+        """Time is handed out free at 100 elements, and ruins is made from it: they must be findable."""
         book = load_recipes(Path(__file__).resolve().parent / "recipes.json")
         game = GameState(book)
         self.assertEqual(game.total, len(book.elements))
-        self.assertTrue({"time", "ruins", "archeologist"} <= game._collectable())
+        self.assertTrue({"time", "ruins"} <= game._collectable())
         # a challenge or a race has no Time, so it neither counts Time nor what needs it
         self.assertLess(GameState(book, challenge=object()).total, game.total)  # type: ignore[arg-type]
 

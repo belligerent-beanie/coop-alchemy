@@ -16,6 +16,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
+from safepaths import approved
+
 
 def slugify(text: str) -> str:
     """Same rule as slugify() in static/app.js."""
@@ -30,7 +32,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--images", default=str(Path(__file__).resolve().parent / "static" / "elements"))
     args = parser.parse_args(argv[1:])
     try:
-        data = json.loads(Path(args.recipes).read_text(encoding="utf-8"))
+        data = json.loads(Path(approved(args.recipes)).read_text(encoding="utf-8"))
         elements = data["elements"]
         pictures = {p.stem for p in Path(args.images).glob("*.png")}
     except (OSError, ValueError, KeyError, TypeError) as exc:

@@ -10,7 +10,7 @@ Usage:
                                                        written to a file beside the accounts file (never printed); it must be changed at first login
     python3 accounts_admin.py make-admin <username>    lets the account review recipe promotion requests
     python3 accounts_admin.py remove-admin <username>
-    python3 accounts_admin.py make-designer <username> gives the account the on-page UI picker (Alt+Shift+P): tweak fill, border and text, export the changes
+    python3 accounts_admin.py make-designer <username> marks a designer: the Icon studio, and design patches in preview
     python3 accounts_admin.py remove-designer <username>
     python3 accounts_admin.py make-bot <username>      an automated proposer: no limit on drafts or waiting proposals
     python3 accounts_admin.py remove-bot <username>
@@ -32,11 +32,13 @@ import sys
 from pathlib import Path
 
 from accounts import AccountStore
+from custom import CustomStore
 from daily import DailyStore
 from drafts import DraftStore
 from erasure import erase_account
 from iconstore import IconStore
 from invites import InviteStore
+from prizes import PrizeStore
 from profiles import ProfileStore
 from reports import ReportStore
 from saves import SaveStore
@@ -96,7 +98,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--saves-dir", default=str(home / "saves"))
     parser.add_argument("--drafts-file", default=str(home / "drafts.json"))
     parser.add_argument("--invites-file", default=str(home / "invites.json"))
+    parser.add_argument("--prizes-file", default=str(home / "prizes.json"))
     parser.add_argument("--daily-file", default=str(home / "daily.json"))
+    parser.add_argument("--challenges-file", default=str(home / "challenges.json"))
     parser.add_argument("--solo-file", default=str(home / "solo.json"))
     parser.add_argument("--profile-file", default=str(home / "profiles.json"))
     parser.add_argument("--icons-file", default=str(home / "icons.json"))
@@ -176,19 +180,19 @@ def main(argv: list[str]) -> int:
                     others = [p for p in game["players"] if p.casefold() != args.username.casefold()]
                     print(f"  - {game['name']!r}" + (f" (also played by {', '.join(others)}: it stays for them, "
                                                      "with this name removed)" if others else " (nobody else: it will be deleted)"))
-            if input(f"Delete the account {args.username!r} and its drafts, daily-challenge scores and saved games? "
+            if input(f"Delete the account {args.username!r} and its drafts, prizes, challenges, daily scores and saved games? "
                      "Type yes to confirm: ").strip().lower() != "yes":
                 print("Nothing was deleted.")
                 return 1
-            # the daily store only needs its file here, not the recipes
             summary = erase_account(args.username, accounts=store, saves=saves, drafts=DraftStore(args.drafts_file),
-                                    daily=DailyStore(args.daily_file, None),  # type: ignore[arg-type]
+                                    prizes=PrizeStore(args.prizes_file), daily=DailyStore(args.daily_file, None),
                                     invites=InviteStore(args.invites_file), reports=ReportStore(args.reports_file),
                                     solo=SoloStore(args.solo_file), profiles=ProfileStore(args.profile_file),
-                                    icons=IconStore(args.icons_file, args.icon_files_dir))
+                                    icons=IconStore(args.icons_file, args.icon_files_dir),
+                                    custom=CustomStore(args.challenges_file))
             print(f"Deleted {args.username!r}: {summary.saves_deleted} saved game(s) deleted, "
                   f"{summary.saves_kept_anonymised} kept for the others, {summary.drafts} draft recipe(s), "
-                  f"{summary.daily_entries} daily-challenge entries.")
+                  f"{summary.prize_entries} prize entries, {summary.challenges} challenge entries, {summary.daily_entries} daily-challenge entries.")
     except GameError as exc:
         print(exc.message, file=sys.stderr)
         return 1

@@ -1,4 +1,4 @@
-"""Recipe book: loading, validation and lookup (standard library only).
+"""Recipe book: loading, validation and lookup.
 
 File format (recipes.json):
 
@@ -18,6 +18,9 @@ A pair may be listed more than once (a + b and b + a are the same pair). Exact
 repeats are dropped; if the repeats give different results, the pair yields all
 of them, in file order. Such cleanups are reported in RecipeBook.notes instead
 of being rejected.
+
+Every entry is a strictly shaped object (ElementEntry, RecipeEntry; BookFile for the whole file): text is never converted from
+another type, and a field nobody knows is refused, so a misspelt one cannot pass unnoticed.
 """
 from __future__ import annotations
 
@@ -26,7 +29,13 @@ import json
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Annotated, Any, Iterable
+
+from pydantic import ConfigDict, Field, StringConstraints, ValidationError
+from pydantic.dataclasses import dataclass as strict_dataclass
+
+from models import Authored
+from safepaths import approved
 
 MAX_ID_LEN = 64
 
@@ -56,7 +65,7 @@ class RecipeError(ValueError):
         super().__init__("invalid recipe file:\n  - " + "\n  - ".join(problems))
 
 
-@dataclass(frozen=True)
+@strict_dataclass(frozen=True, config=ConfigDict(strict=True))
 class Element:
     id: str
     label: str
@@ -81,25 +90,121 @@ class RecipeBook:
         return self.lookup.get(pair_key(a, b), ())
 
 
-def _suggest(name: object, known: Any) -> str:
+# ---- the shapes in the file ---------------------------------------------------------------------------------------------
+
+class ElementEntry(Authored):
+    """One value of "elements"; its id is the key."""
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    emoji: str = ""
+    credit: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
+
+
+class RecipeEntry(Authored):
+    """One item of "recipes". `credit` names who proposed it, in recipes pasted from an approved proposal."""
+    a: str
+    b: str
+    result: str | Annotated[list[str], Field(min_length=1)]
+    credit: str = ""
+
+    @property
+    def results(self) -> list[str]:
+        return [self.result] if isinstance(self.result, str) else list(self.result)
+
+
+class BookFile(Authored):
+    """The whole recipe file. Loading checks it entry by entry (see _inspect), so that every problem is reported at once."""
+    starters: Annotated[list[str], Field(min_length=1)]
+    elements: Annotated[dict[str, ElementEntry], Field(min_length=1)]
+    recipes: list[RecipeEntry]
+
+
+# ---- checking -----------------------------------------------------------------------------------------------------------
+
+def suggest(name: object, known: Any) -> str:
     close = difflib.get_close_matches(str(name), list(known), n=1)
     return f" (did you mean '{close[0]}'?)" if close else ""
 
 
-def _result_ids(raw: object) -> list[str] | None:
-    if isinstance(raw, str):
-        return [raw]
-    if isinstance(raw, list) and raw and all(isinstance(r, str) for r in raw):
-        return list(raw)
-    return None
+def _element_problems(eid: str, exc: ValidationError) -> list[str]:
+    problems = []
+    for error in exc.errors():
+        field = str(error["loc"][0]) if error["loc"] else "label"   # no location: the entry is not an object at all
+        if error["type"] == "extra_forbidden":
+            problems.append(f"element {eid!r}: unknown field {field!r}{suggest(field, ElementEntry.model_fields)}")
+        elif field == "label":
+            problems.append(f"element {eid!r} needs a non-empty string 'label'")
+        else:
+            problems.append(f"element {eid!r}: '{field}' must be a string")
+    return list(dict.fromkeys(problems))
 
 
-def find_problems(data: Any) -> list[str]:
-    """Return every structural problem in the parsed JSON (empty list = valid)."""
+def _recipe_problems(where: str, exc: ValidationError) -> list[str]:
+    problems = []
+    for error in exc.errors():
+        if not error["loc"]:
+            return [f"{where}: must be an object"]
+        field = str(error["loc"][0])
+        if error["type"] == "extra_forbidden":
+            problems.append(f"{where}: unknown field {field!r}{suggest(field, RecipeEntry.model_fields)}")
+        elif field == "credit":
+            problems.append(f"{where}: 'credit' must be a string")
+        else:
+            problems.append(f"{where}: needs string 'a' and 'b' and a 'result' string or non-empty list of strings")
+    return list(dict.fromkeys(problems))
+
+
+def _check_elements(elements: dict[Any, Any], problems: list[str]) -> dict[str, ElementEntry]:
+    entries: dict[str, ElementEntry] = {}
+    by_lower: dict[str, str] = {}
+    for eid, info in elements.items():
+        reason = id_problem(eid)
+        if reason:
+            problems.append(f"element id {eid!r} {reason}")
+        elif eid.lower() in by_lower:
+            problems.append(f"element ids {by_lower[eid.lower()]!r} and {eid!r} differ only by capitalisation")
+        else:
+            by_lower[eid.lower()] = eid
+        try:
+            entries[eid] = ElementEntry.model_validate(info)
+        except ValidationError as exc:
+            problems.extend(_element_problems(eid, exc))
+    return entries
+
+
+def _check_starters(starters: list[Any], elements: dict[Any, Any], problems: list[str]) -> None:
+    seen: set[str] = set()
+    for s in starters:
+        if not isinstance(s, str) or s not in elements:
+            problems.append(f"starter {s!r} is not a defined element{suggest(s, elements)}")
+        elif s in seen:
+            problems.append(f"starter {s!r} is listed twice")
+        else:
+            seen.add(s)
+
+
+def _check_recipes(items: list[Any], elements: dict[Any, Any], problems: list[str]) -> list[RecipeEntry]:
+    recipes: list[RecipeEntry] = []
+    for i, item in enumerate(items, 1):
+        where = f"recipe #{i}"
+        try:
+            recipe = RecipeEntry.model_validate(item)
+        except ValidationError as exc:
+            problems.extend(_recipe_problems(where, exc))
+            continue
+        recipes.append(recipe)
+        for role, name in (("a", recipe.a), ("b", recipe.b), *[("result", r) for r in recipe.results]):
+            if name not in elements:
+                problems.append(f"{where}: unknown element {name!r} in '{role}'{suggest(name, elements)}")
+    return recipes
+
+
+def _inspect(data: Any) -> tuple[list[str], dict[str, ElementEntry], list[RecipeEntry]]:
+    """Every problem in the parsed JSON, and the entries that have the right shape."""
     if not isinstance(data, dict):
-        return ["top level must be a JSON object"]
+        return ["top level must be a JSON object"], {}, []
 
-    problems: list[str] = []
+    problems = [f"unknown top-level field {name!r}{suggest(name, BookFile.model_fields)}"
+                for name in data if name not in BookFile.model_fields]
     elements = data.get("elements")
     starters = data.get("starters")
     recipes = data.get("recipes")
@@ -114,59 +219,28 @@ def find_problems(data: Any) -> list[str]:
         problems.append("'recipes' must be a list")
         recipes = []
 
-    by_lower: dict[str, str] = {}
-    for eid, info in elements.items():
-        reason = id_problem(eid)
-        if reason:
-            problems.append(f"element id {eid!r} {reason}")
-        elif eid.lower() in by_lower:
-            problems.append(f"element ids {by_lower[eid.lower()]!r} and {eid!r} differ only by capitalisation")
-        else:
-            by_lower[eid.lower()] = eid
-        if not isinstance(info, dict) or not isinstance(info.get("label"), str) or not info["label"].strip():
-            problems.append(f"element {eid!r} needs a non-empty string 'label'")
-        elif not isinstance(info.get("emoji", ""), str):
-            problems.append(f"element {eid!r}: 'emoji' must be a string")
-        elif not isinstance(info.get("credit", ""), str):
-            problems.append(f"element {eid!r}: 'credit' must be a string")
-
-    seen_starters: set[str] = set()
-    for s in starters:
-        if not isinstance(s, str) or s not in elements:
-            problems.append(f"starter {s!r} is not a defined element{_suggest(s, elements)}")
-        elif s in seen_starters:
-            problems.append(f"starter {s!r} is listed twice")
-        else:
-            seen_starters.add(s)
-
-    for i, recipe in enumerate(recipes, 1):
-        where = f"recipe #{i}"
-        if not isinstance(recipe, dict):
-            problems.append(f"{where}: must be an object")
-            continue
-        a, b = recipe.get("a"), recipe.get("b")
-        results = _result_ids(recipe.get("result"))
-        if not isinstance(a, str) or not isinstance(b, str) or results is None:
-            problems.append(f"{where}: needs string 'a' and 'b' and a 'result' string or non-empty list of strings")
-            continue
-        for role, name in (("a", a), ("b", b), *[("result", r) for r in results]):
-            if name not in elements:
-                problems.append(f"{where}: unknown element {name!r} in '{role}'{_suggest(name, elements)}")
-    return problems
+    entries = _check_elements(elements, problems)
+    _check_starters(starters, elements, problems)
+    return problems, entries, _check_recipes(recipes, elements, problems)
 
 
-def _build_lookup(recipes: list[dict[str, Any]]) -> tuple[dict[tuple[str, str], tuple[str, ...]], list[str]]:
+def find_problems(data: Any) -> list[str]:
+    """Return every structural problem in the parsed JSON (empty list = valid)."""
+    return _inspect(data)[0]
+
+
+def _build_lookup(recipes: list[RecipeEntry]) -> tuple[dict[tuple[str, str], tuple[str, ...]], list[str]]:
     """Merge recipes into one entry per pair (input must already be valid)."""
     lookup: dict[tuple[str, str], list[str]] = {}
     seen: set[tuple[str, str]] = set()
     notes: list[str] = []
     for i, recipe in enumerate(recipes, 1):
-        a, b = recipe["a"], recipe["b"]
+        a, b = recipe.a, recipe.b
         key = pair_key(a, b)
         results = lookup.setdefault(key, [])
         repeated_pair = key in seen
         seen.add(key)
-        for r in _result_ids(recipe["result"]) or []:
+        for r in recipe.results:
             if r in results:
                 if repeated_pair:
                     notes.append(f"recipe #{i}: {a} + {b} -> {r} is already defined for this pair; ignored")
@@ -182,20 +256,17 @@ def parse_recipes(data: Any) -> RecipeBook:
 
     Repeated pairs are cleaned up rather than rejected (see the module docstring).
     """
-    problems = find_problems(data)
+    problems, entries, recipes = _inspect(data)
     if problems:
         raise RecipeError(problems)
-    elements = {
-        eid: Element(eid, info["label"].strip(), info.get("emoji", ""), info.get("credit", "").strip())
-        for eid, info in data["elements"].items()
-    }
-    lookup, notes = _build_lookup(data["recipes"])
+    elements = {eid: Element(eid, entry.label, entry.emoji, entry.credit) for eid, entry in entries.items()}
+    lookup, notes = _build_lookup(recipes)
     return RecipeBook(tuple(data["starters"]), elements, lookup, tuple(notes))
 
 
 def load_recipes(path: str | Path) -> RecipeBook:
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(approved(path)).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise RecipeError([f"cannot read {path}: {exc}"]) from exc
     return parse_recipes(data)

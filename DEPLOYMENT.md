@@ -303,7 +303,13 @@ python3 server.py --host 127.0.0.1 --trusted-proxy 127.0.0.1 \
 - Signup reveals whether a username or address is already taken ("that email address already has an account"). The
   per-address signup limit (5 per 10 minutes) keeps that slow to harvest, but it is enumeration.
 - You now store email addresses: say so in the privacy notice, and plan account deletion (below).
-- `MAX_ACCOUNTS` is 500 in `accounts.py`. For open signup, raise it deliberately. Looking up the logged-in account
+- Accounts nobody has logged in to for 90 days are deleted (`--inactive-days`, `inactive.py`): the check runs a minute after the start and then every 6 hours.
+  The terms, privacy page and login page say so. Deleting is the same as "delete my account" (`erasure.py`), and it is logged as `inactive account deleted`.
+  Administrators, bots, disabled and unverified accounts are exempt. The first start after this was added stamps every older account with the present, so nobody is
+  deleted for being idle before the rule existed. To pause deleting, start with `--inactive-days 0`.
+  **The "90 days" in `static/login.html`, `static/terms.html` and `static/privacy.html` is written by hand:** if you change `--inactive-days`, change those three pages too (and at `0`, remove the notice).
+- The account limit is 5000 (`--max-accounts`). It is a global cap, so a flood of signups can fill it: for open signup keep Turnstile on.
+  Looking up the logged-in account
   no longer re-reads `accounts.json` on every request: it is parsed once and again only when the file changes (about
   50 microseconds per request at any size, down from 1.4 ms at 500 accounts and 15 ms at 5000). Signup, login and
   other changes still rewrite the whole file, which is fine at hundreds to low thousands of accounts.
@@ -413,7 +419,7 @@ and a contact address. If anyone under 13 could play, check COPPA and similar ru
   injected script cannot read them, and the page keeps only the username. Cross-site POSTs are still refused by the `Origin` check.
   The `X-Session` header is still accepted for API clients and bots, so a leaked token from an API client is still a bearer token.)
 - (Done: sessions end after 24 hours idle or 14 days at most, and new passwords are checked against a local list of common ones: `commonpasswords.py`.)
-- Keep Python patched, and run `pip`-free as now: the stdlib-only design means no dependency to track.
+- Keep Python and the packages in `requirements.txt` patched. They are hash-locked; Dependabot proposes the updates.
 - Run an automated scan (OWASP ZAP) against a staging copy and fix what it finds.
 - Keep `aigen/` and `/admin` away from the public. Put `/admin*` behind the proxy's own auth (basic auth or an
   IP allowlist) as a second lock.

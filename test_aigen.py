@@ -422,7 +422,7 @@ class TargetTests(unittest.TestCase):
 
     def test_time_counts_as_available(self) -> None:
         ids = available_ids(self.book)
-        self.assertTrue({"time", "ruins", "archeologist"} <= ids)
+        self.assertTrue({"time", "ruins"} <= ids)
         self.assertEqual(len(ids), len(self.book.elements))
 
     def test_jacket_needs_a_helper_element(self) -> None:
