@@ -1,7 +1,7 @@
 # Co-op Alchemy in a container: Python, the packages in requirements.txt (Pydantic) and this folder.
 #
-# Built and run on Docker Desktop for Windows (2026-11-07, before the packages were added; not rebuilt since): the image builds, runs as the non-root user below, reports healthy,
-# keeps accounts and solo progress in /data across a restart, and serves element pictures. Not yet tried on the real server.
+# Built and run on Docker Desktop for Windows (2026-12-08, with the packages): the image builds, runs as the non-root user below, reports healthy,
+# and keeps accounts, daily attempts and running games in /data across a restart. Not yet tried on the real server.
 # test_deploy_files.py also checks that every option used below exists (the supervisor's, and the server's after "--").
 #
 # Data (accounts, saved games, logs, and the private recipe book, prize pool and pictures: /data/recipes.json,
