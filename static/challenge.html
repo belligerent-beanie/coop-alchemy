@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A challenge · Co-op Alchemy</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/euler.css">
+  <link rel="stylesheet" href="/patches.css">
+  <script src="/static/look.js"></script>
+</head>
+<body class="home">
+  <main id="home">
+    <p><a href="/">← Home</a></p>
+    <h1>🧩 <span id="challenge-title">A challenge</span></h1>
+    <div id="challenge-card" class="tier" hidden>
+      <p class="tier-head"><strong id="challenge-goal" class="tier-target"></strong> <span id="challenge-colour"></span></p>
+      <p id="challenge-rules" class="muted"></p>
+      <p id="challenge-state"></p>
+      <div id="challenge-progress" class="journal-bar" role="progressbar" aria-label="Almanac size towards challenges" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div id="challenge-fill"></div></div>
+      <p class="home-links"><button type="button" id="challenge-play" class="btn big" hidden>Play</button></p>
+    </div>
+    <p id="challenge-error" class="error" role="alert"></p>
+    <details id="report" hidden>
+      <summary class="muted">Report this challenge</summary>
+      <form id="report-form" class="home-links">
+        <label for="report-note" class="muted">What is wrong? (optional)</label>
+        <input id="report-note" maxlength="140">
+        <button type="submit" class="btn">Send report</button>
+      </form>
+      <p id="report-message" class="muted" role="status"></p>
+    </details>
+    <p class="muted"><a href="/build">Build your own</a> · <a href="/terms">Terms of use</a> · <a href="/privacy">Privacy</a></p>
+  </main>
+  <script src="/static/auth.js"></script>
+  <script src="/static/prize-common.js"></script>
+  <script src="/static/challenge.js"></script>
+</body>
+</html>

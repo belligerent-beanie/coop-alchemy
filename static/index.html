@@ -46,9 +46,17 @@
               aria-label="Clear the shared workspace">🐈</button>
     </header>
     <div id="emote-picker" role="menu" aria-label="Emotes" hidden></div>
+    <div id="offline" class="offline-bar" role="alert" hidden>📡 Connection lost. Reconnecting… The board is paused.</div>
     <div id="challenge" class="challenge-bar" role="status" hidden>
-      🎯 <span id="challenge-tier"></span> · Find <strong id="challenge-target"></strong> by unlocking as few elements as you can ·
-      <span id="challenge-count"></span> <span id="challenge-ref" class="muted"></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-challenge" aria-expanded="false">?</button><span role="tooltip" id="tip-challenge" class="help-pop">Every element you discover on the way counts, the target included but not the starting elements. The lower the score the better, and the reference is a good route to beat. Hints are switched off in challenges.</span></span>
+      🎯 Prize · Make <strong id="challenge-target"></strong> <span id="challenge-face"></span> ·
+      <span id="challenge-count"></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-challenge" aria-expanded="false">?</button><span role="tooltip" id="tip-challenge" class="help-pop">You start from your Almanac. Make the prize before the window closes to add it as a Prize Element. Everything you discover on the way stays in your Almanac. Hints are switched off.</span></span>
+    </div>
+    <div id="puzzle" class="challenge-bar" role="status" hidden>
+      🧩 <span id="puzzle-from"></span> · <span id="puzzle-goal"></span> ·
+      <span id="puzzle-count"></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-describedby="tip-puzzle" aria-expanded="false">?</button><span role="tooltip" id="tip-puzzle" class="help-pop">A challenge another player built. Every combination counts, also one that makes nothing. Your play is kept, so you can come back through the link. Nothing here changes your Almanac. Hints are switched off.</span></span>
+    </div>
+    <div id="daily-bar" class="challenge-bar" role="status" hidden>
+      🎯 Daily · Find <strong id="daily-target"></strong> by unlocking as few elements as you can · <span id="daily-count"></span>
     </div>
     <div id="race" class="challenge-bar race-bar" role="status" hidden>
       🏁 <span id="race-goal"></span> · <span id="race-standings"></span>
@@ -138,8 +146,8 @@
     </div>
     <div class="tutorial-page off" data-page="2">
       <h2>Earn more hints</h2>
-      <p>Finish a <strong>daily challenge</strong> two days in a row (a streak of 2 or more days) and each challenge you finish
-        after that earns <strong>1 hint</strong>. Find them on the <em>Challenges</em> tab of the home page.</p>
+      <p>Each new <strong>Almanac level</strong> earns <strong>1 hint</strong>. Your level grows as you find elements, in Solo or
+        with others, and win prizes.</p>
       <p>You can reopen this guide any time with <em>How do hints work?</em> under the Hints panel.</p>
     </div>
     </div>
@@ -150,25 +158,36 @@
     </div>
   </dialog>
   <dialog id="challenge-done" class="dialog">
-    <h2>🎉 You found it!</h2>
+    <h2>🎉 Prize won!</h2>
     <p id="challenge-done-text"></p>
-    <p id="challenge-done-hint" class="hint-reward" hidden></p>
     <div class="dialog-buttons">
-      <button type="button" id="challenge-copy">Copy result</button>
-      <button type="button" id="challenge-again">Try again</button>
       <a class="btn" href="/">Back to home</a>
     </div>
-    <p id="challenge-done-error" class="error" role="alert"></p>
+  </dialog>
+  <dialog id="puzzle-done" class="dialog">
+    <h2 id="puzzle-done-title"></h2> <!-- NOSONAR (heading text is filled in by app.js before the dialog is shown) -->
+    <p id="puzzle-done-text"></p>
+    <div class="dialog-buttons">
+      <a class="btn" id="puzzle-done-link" href="/">Challenge page</a>
+      <a class="btn" href="/">Back to home</a>
+    </div>
+  </dialog>
+  <dialog id="daily-done" class="dialog">
+    <h2>🎉 You found it!</h2>
+    <p id="daily-done-text"></p>
+    <div class="dialog-buttons">
+      <a class="btn" href="/">Back to home</a>
+    </div>
   </dialog>
   <dialog id="race-done" class="dialog">
-    <h2 id="race-done-title"></h2>
+    <h2 id="race-done-title"></h2> <!-- NOSONAR (heading text is filled in by app.js before the dialog is shown) -->
     <p id="race-done-text"></p>
     <div class="dialog-buttons">
       <a class="btn" id="race-done-results" href="#">See the results</a>
       <a class="btn" href="/">Back to home</a>
     </div>
   </dialog>
-  <div id="ended" hidden><div><h2 id="ended-title"></h2><p id="ended-text"></p>
+  <div id="ended" hidden><div><h2 id="ended-title"></h2><p id="ended-text"></p> <!-- NOSONAR (heading text is filled in by app.js before the screen is shown) -->
     <div id="awards" hidden><h3>Awards</h3><ul id="awards-list"></ul></div>
     <a class="btn" href="/">Back to all games</a></div></div>
 
@@ -211,7 +230,7 @@
   <div id="toasts" aria-live="polite"></div>
   <script src="/static/help.js"></script>
   <script src="/static/auth.js"></script>
-  <script src="/static/daily-common.js"></script>
+  <script src="/static/prize-common.js"></script>
   <script src="/static/pictures.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/journal.js"></script>

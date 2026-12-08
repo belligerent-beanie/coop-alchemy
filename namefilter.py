@@ -16,6 +16,7 @@ import unicodedata
 from pathlib import Path
 from typing import Iterable
 
+from safepaths import approved
 from state import GameError
 
 LOOKALIKES = str.maketrans({"@": "a", "4": "a", "3": "e", "1": "i", "!": "i", "|": "i", "0": "o", "$": "s", "5": "s", "7": "t", "+": "t"})
@@ -66,7 +67,7 @@ class NameFilter:
         """The built-in list plus, if given, the administrator's own file (a missing built-in list is an error, not silence)."""
         lines = BUILTIN.read_text(encoding="utf-8").splitlines()
         if extra_file:
-            lines += Path(extra_file).read_text(encoding="utf-8").splitlines()
+            lines += Path(approved(extra_file)).read_text(encoding="utf-8").splitlines()
         return cls(lines)
 
     @property

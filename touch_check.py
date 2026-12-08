@@ -13,7 +13,7 @@ What this does and does not prove: it is Chromium's engine, so it covers touch h
 `pointer: coarse` rules. It is not iOS Safari (which has its own quirks: toolbar height, input zoom, notch spacing), so a quick
 look on a real iPhone and a real Android phone is still worth doing before announcing phone play.
 
-Nothing here needs more than the Python standard library and an installed Chrome (or Edge).
+Nothing here needs more than the game's own packages (requirements.txt) and an installed Chrome (or Edge).
 """
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT))
 from accounts import AccountStore  # noqa: E402
 from bench_cursor import free_port, server_command, wait_up  # noqa: E402
 from recipes import load_recipes  # noqa: E402
+from safepaths import approved  # noqa: E402
 
 IPHONE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
              "Version/17.0 Mobile/15E148 Safari/604.1")
@@ -51,11 +52,21 @@ CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
                 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
+# the browser names looked up on PATH, besides the install locations in CHROME_PATHS
+BROWSER_NAMES = ("chrome", "msedge", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
+                 "microsoft-edge", "microsoft-edge-stable")
+
+
 def find_chrome(explicit: str | None = None) -> str | None:
-    for candidate in ([explicit] if explicit else []) + list(CHROME_PATHS) + [shutil.which("chrome") or "", shutil.which("chromium") or ""]:
-        if candidate and Path(candidate).is_file():
+    """A browser from the known list. --chrome only chooses among them: the list's own entry is what gets run."""
+    known = [c for c in [*CHROME_PATHS, *(shutil.which(name) or "" for name in BROWSER_NAMES)] if c and Path(c).is_file()]
+    if not explicit:
+        return known[0] if known else None
+    wanted = os.path.normcase(os.path.realpath(explicit))
+    for candidate in known:
+        if os.path.normcase(os.path.realpath(candidate)) == wanted:
             return candidate
-    return None
+    raise SystemExit(f"--chrome is not a known Chrome, Chromium or Edge install: {explicit} (add it to CHROME_PATHS)")
 
 
 # ---- a minimal WebSocket client (RFC 6455), just enough for the DevTools Protocol -----------------------------------------
@@ -187,7 +198,7 @@ class Chrome:
 
     def screenshot(self, path: Path) -> None:
         data = self.call("Page.captureScreenshot", format="png")["data"]
-        path.write_bytes(base64.b64decode(data))
+        Path(approved(path)).write_bytes(base64.b64decode(data))
 
     def emulate(self, width: int, height: int, *, phone: bool) -> None:
         """A phone (mobile screen, touch, iPhone user agent) or a plain desktop window."""
@@ -336,19 +347,26 @@ def discover_elements(api: Api, slug: str, token: str, starters: list[str], want
 
 
 def run(out: Path, chrome_path: str) -> int:
+    out = Path(approved(out))
     out.mkdir(parents=True, exist_ok=True)
     report = Report()
     tmp = tempfile.TemporaryDirectory()
     port = free_port()
     # "phonea" has already finished Solo mode, so the Create Recipes checks below see the real page
-    (Path(tmp.name) / "solo.json").write_text(json.dumps({"version": 1, "users": {"phonea": {"complete": True, "found": 1, "total": 1}}}), encoding="utf-8")
+    book = load_recipes(ROOT / "recipes.json")
+    starters = [getattr(s, "id", s) for s in book.starters]
+    # "phoned" has an Almanac big enough to open the challenge builder (a separate account: the Solo checks need a fresh one)
+    almanac = {name: "phoned" for name in [*starters, *[e for e in sorted(book.elements) if e not in starters][:120]]}
+    (Path(tmp.name) / "solo.json").write_text(json.dumps({"version": 1, "users": {
+        "phonea": {"complete": True, "found": 1, "total": 1},
+        "phoned": {"complete": False, "found": 120, "total": 124, "game": {"discovered": almanac}}}}), encoding="utf-8")
     server = subprocess.Popen(server_command(ROOT, port, Path(tmp.name), None), cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     browser: Chrome | None = None
     try:
         wait_up(port)
         api = Api(port)
         sessions = {}
-        for name in ("phonea", "phoneb"):
+        for name in ("phonea", "phoneb", "phoned"):
             status, data = api.call("POST", "/register", {"username": name, "password": "touch-check-pass-1"})
             assert status == 200, data
             sessions[name] = data["session"]
@@ -362,8 +380,6 @@ def run(out: Path, chrome_path: str) -> int:
         stream_b.request("GET", f"/g/{slug}/events?ticket={ticket['ticket']}")
         response_b = stream_b.getresponse()
         threading.Thread(target=lambda: [None for _ in response_b], daemon=True).start()
-        book = load_recipes(ROOT / "recipes.json")
-        starters = [getattr(s, "id", s) for s in book.starters]
         known = discover_elements(api, slug, token_b, starters, 36)
         print(f"scene: game {slug!r}, {len(known)} elements discovered so the list needs scrolling")
 
@@ -669,7 +685,7 @@ def run(out: Path, chrome_path: str) -> int:
         print("\nother pages on a phone (390 x 844)")
         browser.emulate(390, 844, phone=True)
         pages = (("home", "/"), ("create", "/create"), ("privacy", "/privacy"), ("terms", "/terms"), ("login", "/login"),
-                 ("admin", "/admin"), ("ops", "/ops"))
+                 ("admin", "/admin"), ("ops", "/ops"), ("build", "/build"))
         for name, path in pages:
             browser.navigate(base + path)
             time.sleep(0.8)
@@ -744,7 +760,7 @@ def run(out: Path, chrome_path: str) -> int:
         browser.tap(x, y)
         time.sleep(0.4)
         report.check(browser.evaluate("document.querySelectorAll('#achievements-multiplayer .achievement').length") == 11
-                     and browser.evaluate("document.querySelectorAll('#achievements-challenges .achievement').length") == 8,
+                     and browser.evaluate("document.querySelectorAll('#achievements-challenges .achievement').length") == 10,
                      "the Multiplayer and Challenges tabs list their achievements")
         report.check(browser.evaluate("document.querySelectorAll('#achievements-multiplayer .achievement:not(.locked)').length") >= 1,
                      "...and playing with another person has already earned Good company")
@@ -764,7 +780,7 @@ def run(out: Path, chrome_path: str) -> int:
         browser.tap(x, y)
         for _ in range(40):
             time.sleep(0.25)
-            if "/g/solo-" in browser.evaluate("location.pathname"):
+            if browser.evaluate("location.pathname.startsWith('/g/solo-') && !!document.getElementById('join')"):
                 break
         report.check("/g/solo-" in browser.evaluate("location.pathname"), "Play solo opens a private solo game")
         join_by_touch()
@@ -853,6 +869,44 @@ def run(out: Path, chrome_path: str) -> int:
         report.check(browser.evaluate("document.documentElement.scrollWidth - innerWidth") <= 1, "...on a page that fits the screen")
         browser.screenshot(out / "phone-hosted-room.png")
         api.call("POST", "/ops/bots/remove", {"id": hosted["id"]}, sessions["phonea"])
+
+        print(chr(10) + "building and opening a challenge on a phone")
+        browser.emulate(390, 844, phone=True)
+        # drop the earlier login's cookie first, or the page would carry on as that account
+        browser.evaluate("void fetch('/logout', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})")
+        time.sleep(0.8)
+        browser.evaluate(f"localStorage.setItem('alchemy-session', {json.dumps(sessions['phoned'])}); "
+                         "localStorage.setItem('alchemy-user', 'phoned');")
+        browser.navigate(base + "/build")
+        time.sleep(0.8)
+        wide = browser.evaluate("""(() => { for (const id of ['add-invention', 'add-start', 'add-target']) document.getElementById(id).click();
+          document.getElementById('proof-box').hidden = false; document.getElementById('add-proof').click();
+          return [!document.getElementById('builder').hidden, document.documentElement.scrollWidth - innerWidth]; })()""")
+        report.check(wide[0] and wide[1] <= 1, "the open builder, with every kind of row, fits the screen", str(wide))
+        browser.screenshot(out / "phone-builder.png")
+        # a goal with the longest name there is, to make the challenge's page as wide as it gets
+        longest = sorted((e for e in almanac if e not in starters), key=len)[-1]
+        status, built = api.call("POST", "/build/create", {"targets": [longest], "enable_solo_playbook": False,
+                                                           "starting_elements": [e for e in almanac if e != longest]}, sessions["phoned"])
+        report.check(status == 200, "a challenge can be made", str(built))
+        if status == 200:
+            browser.navigate(base + built["url"])
+            time.sleep(1.0)
+            shown = browser.evaluate("[!document.getElementById('challenge-card').hidden, document.documentElement.scrollWidth - innerWidth]")
+            report.check(shown[0] and shown[1] <= 1, "its page shows and fits the screen", str(shown))
+            browser.screenshot(out / "phone-challenge.png")
+            browser.evaluate("document.getElementById('challenge-play').click()")
+            for _ in range(40):
+                time.sleep(0.25)
+                if browser.evaluate("location.pathname.startsWith('/g/custom-') && !!document.getElementById('join')"):
+                    break
+            where = browser.evaluate("location.pathname + ' | ' + document.title + ' | ' + (document.getElementById('challenge-error') || {}).textContent")
+            report.check("/g/custom-" in where, "Play opens a private run", where)
+            join_by_touch()
+            time.sleep(0.5)
+            bar = browser.evaluate("[!document.getElementById('puzzle').hidden, document.documentElement.scrollWidth - innerWidth]")
+            report.check(bar[0] and bar[1] <= 1, "playing it shows its goal on a page that fits the screen", str(bar))
+            browser.screenshot(out / "phone-challenge-play.png")
     finally:
         try:
             stream_b.close()
@@ -885,7 +939,12 @@ def main() -> int:
     if chrome is None:
         print("No Chrome or Edge found: install one, or pass --chrome PATH", file=sys.stderr)
         return 2
-    return run(Path(args.out), chrome)
+    try:
+        out = Path(approved(args.out))
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return run(out, chrome)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,13 @@ Players never run development code. A change reaches them only through `ops\depl
 | Check a copy of the code end to end | `python ops\smoke_test.py` |
 | Check phones, tablets and desktop with real touch input (needs Chrome or Edge installed) | `python touch_check.py` |
 
+### Packages the live server needs
+
+The live Python (the one in the live folder's `python-path.txt`) must have the versions in `requirements.txt`. `deploy.py` checks
+this before anything else and stops if one is missing or different. To install them, with that Python:
+
+    python -m pip install --require-hashes --only-binary :all: -r requirements.txt
+
 ### What `deploy.py` does
 1. Refuses unless the development folder is clean and on `main`, and the live folder can simply move forward.
 2. Runs every test file. Any failure: stop, live untouched.

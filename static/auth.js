@@ -10,6 +10,7 @@
 const Net = {
   failures: 0,
   busyUntil: 0,
+  askedUntil: 0,   // the part of that wait a server's own answer asked for (a lost connection asks for nothing)
   /** How long to wait after the nth failure in a row: doubling from 2 s up to 60 s, then randomised to between half and all of it. */
   backoff(failures) {
     const ceiling = Math.min(60000, 2000 * 2 ** Math.max(0, failures - 1));
@@ -18,12 +19,22 @@ const Net = {
   /** Called with every response (and with null when the request never got an answer). */
   note(res) {
     const busy = res === null || [429, 502, 503, 504].includes(res.status);
-    if (!busy) { this.failures = 0; this.busyUntil = 0; return; }
+    if (!busy) { this.failures = 0; this.busyUntil = 0; this.askedUntil = 0; return; }
     this.failures += 1;
     let wait = this.backoff(this.failures);
     const retryAfter = res && Number(res.headers.get("Retry-After"));
     if (retryAfter > 0) wait = Math.max(wait, retryAfter * 1000 + Math.random() * 1000);
     this.busyUntil = Math.max(this.busyUntil, Date.now() + wait);
+    if (res && (res.status === 429 || res.status === 503)) this.askedUntil = this.busyUntil;
+  },
+  /** Milliseconds the server itself asked us to wait (0: none). */
+  serverWait() {
+    return Math.max(0, this.askedUntil - Date.now());
+  },
+  /** The network is back: forget the waiting that its loss built up, but not a wait the server asked for. */
+  back() {
+    this.failures = 0;
+    this.busyUntil = this.askedUntil;
   },
   /** Milliseconds until background requests may go again (0: now). */
   wait() {
@@ -53,14 +64,18 @@ const Net = {
     return { stop() { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", schedule); } };
   },
 };
+// What a player reads instead of the browser's own words ("Failed to fetch") when a request gets no answer.
+const NO_CONNECTION = "No connection, so that may not have happened. Check your internet and try again.";
+window.addEventListener("online", () => Net.back());
 // Every fetch on the page reports back to Net, whichever script made it (Auth.fetch, the game's api(), plain fetch calls).
 (function watchFetch() {
   const realFetch = window.fetch.bind(window);
   window.fetch = async (...args) => {
     let res;
     try { res = await realFetch(...args); } catch (err) {
-      if (err && err.name !== "AbortError") Net.note(null);   // no answer at all: down, restarting, or the network dropped
-      throw err;
+      if (err && err.name === "AbortError") throw err;        // given up on purpose: the caller says why
+      Net.note(null);                                         // no answer at all: down, restarting, or the network dropped
+      throw Object.assign(new Error(NO_CONNECTION), { offline: true, cause: err });
     }
     Net.note(res);
     return res;
@@ -150,31 +165,4 @@ async function upgradeOldToken() {
     if (res.ok) localStorage.removeItem("alchemy-session");
   } catch (_) { /* try again at the next page load */ }
 }
-upgradeOldToken();
-
-/** Accounts marked as designers get the on-page UI picker (designer.js). Only an answer from the server ("designer": true on
- *  /me) loads it. It is asked on every page load, and again while the picker is not loaded yet: when the tab comes back into
- *  view and once a minute while it is visible, so an account made a designer gets the picker without reloading. Taking the
- *  role away shows from the next page load. The picker is a convenience, not a security boundary: it only changes this
- *  browser's copy of the page. */
-(function loadDesigner() {
-  if (!Auth.user()) return;
-  const RECHECK_MS = 60000;
-  let loaded = false;
-  let asking = false;
-  async function check() {
-    if (loaded || asking || !Auth.user()) return;
-    asking = true;
-    try {
-      const res = await fetch("/me", { headers: Auth.headers() });
-      if (!res.ok || (await res.json()).designer !== true) return;
-      loaded = true;
-      document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/static/designer.css" }));
-      document.head.append(Object.assign(document.createElement("script"), { src: "/static/designer.js" }));
-    } catch (_) { /* offline: try again at the next check */ } finally { asking = false; }
-  }
-  check();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && !Net.wait()) check(); });
-  window.addEventListener("focus", () => { if (!Net.wait()) check(); });
-  Net.poll(check, RECHECK_MS);   // check() does nothing once the picker is loaded
-})();
+void upgradeOldToken();   // never rejects: the body catches everything

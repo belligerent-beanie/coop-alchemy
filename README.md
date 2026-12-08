@@ -2,13 +2,16 @@
 
 A co-op, multiplayer element-combination game for a local network. Players share
 one workspace: drag elements onto each other to combine them, and every discovery
-goes into a book everyone shares. It is written with the Python standard library
-only (no packages to install), and the browser side is plain HTML, CSS and
+goes into a book everyone shares. It is written in Python (the standard library, plus
+[Pydantic](https://docs.pydantic.dev) for strictly shaped data), and the browser side is plain HTML, CSS and
 JavaScript.
 
 ## Requirements
 
 - Python 3.10 or newer (developed and tested on 3.13).
+- The packages in `requirements.txt`:
+  `pip install --require-hashes --only-binary :all: -r requirements.txt`
+  (or `conda env create -f environment.yml`).
 - A current browser for every player, on a laptop, a tablet or a phone. On a touch screen you tap an element to add it
   and drag tiles together to combine them; the layout changes to suit portrait and landscape.
 - A recipe file (see [Recipes](#recipes)). The real recipe book and the element pictures are **private**: they are not in the git
@@ -41,7 +44,7 @@ cause: allow incoming connections for Python on the port you chose.
    account*: a unique username and a password. The username is also your name in
    games, and nobody else can use it (capitals are ignored: `Ann` and `ann` are
    the same name).
-2. **Home page.** Three tabs: **Solo** (your private saved game, and Create recipes), **Multiplayer** (running, recent and saved games, and starting one) and **Challenges** (the daily challenge and races). The multiplayer tab shows the games that are running, lets you start a new one, and
+2. **Home page.** Three tabs: **Solo** (your private saved game, and Create recipes), **Multiplayer** (running, recent and saved games, and starting one) and **Challenges** (the prize challenge and races). The multiplayer tab shows the games that are running, lets you start a new one, and
    lists your saved games. If you left a game that is still running (within the last
    30 minutes), it appears under **Recently joined** with a *Rejoin* button.
 3. **Games.** Each game has its own address, `/g/<game-name>`. Press **🔗 Invite** in a
@@ -81,7 +84,7 @@ cause: allow incoming connections for Python on the port you chose.
   skipped for anyone who has asked their system for reduced motion. Rarity also colours the list, the journal and its Collection.
 - **Awards.** When a shared game ends, everyone sees minor awards: *Most elements found* (two or more players), *Longest chain*
   (the element furthest from the starting elements), *Rarest find* (fewest ways to make it), *First off the mark*, and *Never
-  gives up* (five or more combinations that did nothing). Solo, daily and race games have none.
+  gives up* (five or more combinations that did nothing). Solo, prize and race games have none.
 - **Emotes.** 😀 in the header of a shared game sends an emote that shows next to your name for everyone, at most one a second. Players
   can only send ids from `emotes.py`, never free text. The glyphs there are placeholders: change them in that one file.
 
@@ -114,24 +117,35 @@ vanishes. Click *Skip* to get the elements at once. For anyone who has asked the
 
 - The gift is random but sensible: each element can be made from what the room already has plus the gifts before it, so nothing he gives
   has ingredients nobody has found. They show in the journal as "A gift from Mr Alchemy" and win no awards.
-- Never in Solo, daily challenges or races, and never to a game with fewer than two people in it. Nobody can register under his name.
+- Never in Solo, prize challenges or races, and never to a game with fewer than two people in it. Nobody can register under his name.
 - Administrators can send him to a running game from the Operations page (*Send Mr Alchemy*), whatever the schedule says: that is the quick
   way to see the cutscene. `--mr-alchemy off` switches him off; `--mr-alchemy-chance` makes some games miss out.
 - His look (a 🎩 glyph) is a placeholder: the cutscene's pieces are in `static/app.js` (`MR_ALCHEMY`, `playVisitor`) and `static/style.css`.
 
+### Build your own
+
+From 100 Almanac elements a player can make a challenge (the **Build your own** card on the Challenges tab) and send its link to
+friends. The maker chooses the goal (up to three elements, or a number of elements to reach), what players start with (chosen
+elements, or each player's own Almanac without the targets), limits on combinations and time, whether a retry is allowed, and may
+invent elements with their own combinations. Only what the maker has found can be used. A challenge is accepted only if the game
+finds a way to solve it within the limit, or the maker gives one as proof; the same check runs for everyone who opens the link,
+who is told whether it is within their reach and how hard it is for them. Every try counts, play is kept, and nothing played in a
+built challenge reaches anyone's Almanac. An account keeps 10 at most; the maker or an administrator can delete one, and a link
+can be reported.
+
 ### Your profile
 
-The home page opens with a small card of your own numbers: elements found with others, games with others, how far you are in Solo, daily challenges
-finished (and your best run of days), races finished and won, achievements earned and the latest three, and, if they apply, how often Mr Alchemy has
+The home page opens with a small card of your own numbers: elements found with others, games with others, how far you are in Solo, prizes won
+(and your best run of days), races finished and won, achievements earned and the latest three, and, if they apply, how often Mr Alchemy has
 struck, your epic finds and the emotes you sent. It is built from what is already kept (`profiles.py`, `solo.py`) and shows nobody else's numbers or
 any ranking: the game is meant to be played together, not against each other.
 
 ### Achievements
 
-There are three lists, one on each tab of the home page: **Solo** (12, from a solo game's progress), **Multiplayer** (11) and **Challenges** (8). Earning one
+There are three lists, one on each tab of the home page: **Solo** (12, from a solo game's progress), **Multiplayer** (11) and **Challenges** (10). Earning one
 shows a banner and a chime in the game, to that player only. The Multiplayer and Challenges ones come from a few counters kept per account
 (`profiles.py`, `achievements.py`): elements you discovered in shared games (and epic ones), shared games played with others, being in a full game,
-being there when Mr Alchemy visits, emotes sent, daily challenges finished (hard ones, and runs of days in a row) and races finished and won. Elements
+being there when Mr Alchemy visits, emotes sent, prizes won (very hard ones, and runs of days in a row), races finished and won, and challenges built and shared (these two open nothing). Elements
 found by companions or Mr Alchemy are not yours, and neither counter nor achievement is awarded in Solo mode (that has its own list).
 
 To add one, put a line in `BADGES` (or `ACHIEVEMENTS` for solo) in `achievements.py` with a test on the counters; an account that already meets it earns
@@ -182,18 +196,8 @@ undoes it; `list` shows them). They are meant for automated proposers such as `p
 The account must exist first, so sign up for it on the site, then mark it.
 
 **Designers** are accounts marked with `python3 accounts_admin.py make-designer <username>` (`remove-designer` undoes it).
-Their pages get a small UI picker: press Alt+Shift+P (or the Design button), click an element, (Shift-click adds more elements, and the tools then change all of them at once) then use Fill, Border, Shadow, Text, Font (text colour, size, weight, line height, letter spacing, alignment), Size (type a size, or drag the
-handles on the page), Spacing (padding and margin), Radius Layout (display, flex and grid alignment and gap, opacity) or Tone (shift hue, saturation and brightness of the whole selection together). Fill and Font show the contrast ratio against what is behind the text (WCAG AA and
-AAA, the same measure axe-core uses, and APCA, the measure proposed for WCAG 3), and the export notes when a change altered it. *Copy look* / *Paste look* (Alt+Shift+C / Alt+Shift+V) carry an element's fill, type, border, corners, shadow and padding to another in one
-undoable step. Hold M with an element selected and move over another to measure the distances between them. Hold G to see what lines up with the selected element. Press / to select everything that matches a CSS selector (or some words). Press I to inspect what is under the pointer: size, type, colours, WCAG and APCA contrast, and the name a screen reader would give it. Every colour picker lists the colours already on the page, the site's own variables first (`--brown`, `--fg`…). Ctrl+Z undoes a step and
-Ctrl+Shift+Z (or Ctrl+Y) redoes it. Hold *Compare* (or the `\` key) to see the page without your edits. *Preview* opens the page in a real
-window of phone, tablet or laptop size (named `dz-preview`, with no picker) that shows the same edits and reloads when they change
-(↑ selects the parent, ↓ a child, Enter opens the tools, Esc closes them). Edits are only in that browser (they are kept
-through reloads, per page, until reset). Alt+Shift+E (or "Changes" > Copy) copies every change as Markdown (page, selector, before → after); paste it to
-Claude or a developer to apply in the code ("Download" saves it as ui-changes-<page>.md, which can be given to Claude the same way).
-A short guide opens the first time the picker is turned on and under "Guide".
-It changes nothing for other players and is a convenience, not a security feature.
-The same picker also ships as a **Chrome extension for any site** (`extension/`, see its README): `static/designer.js` is the one copy of the code.
+They get the [Icon studio](#guides) and see design patches that are in preview. The on-page UI picker designers used to get is
+now a separate Chrome extension for any site, [SiteCleaner](https://github.com/belligerent-beanie/sitecleaner).
 
 A first administrator can be made with `python3 accounts_admin.py create-admin` (an account called `admin`, with a random temporary password saved to `admin-first-password.txt` beside the accounts file and never printed; it must be changed at first login), and **admins** are accounts marked with `python3 accounts_admin.py make-admin <username>`
 (`remove-admin` undoes it; `list` shows them). Admins see **Review proposals** on the home
@@ -207,7 +211,7 @@ players have proposed on top of it. Tags warn when a proposal needs an element t
 proposed yet, or competes with another proposal for the same pair. Any admin can answer; the
 first answer wins. **Approved so far** collects accepted proposals the recipe file doesn't
 have yet, as a snippet with `"credit"` on every new element and recipe (the recipe loader
-ignores that extra key). Accepting does **not** edit `recipes.json`: paste the snippet
+accepts it). Accepting does **not** edit `recipes.json`: paste the snippet
 in yourself, check it with `validate_recipes.py`, then run `python3 reload.py`.
 
 ### AI suggestions (`aigen/`)
@@ -215,7 +219,7 @@ in yourself, check it with `validate_recipes.py`, then run `python3 reload.py`.
 An optional tool that proposes new elements and recipes with a local language model
 ([LM Studio](https://lmstudio.ai)) and sends them to the admin review page like any player's
 proposal. Nothing is added to `recipes.json` automatically: an admin still accepts or rejects
-every recipe. It needs no packages beyond Python itself.
+every recipe. It needs no packages beyond the game's own.
 
 How it works: the model invents names, and a small scorer trained on your own `recipes.json`
 throws out suggestions that don't look like your recipes. Suggestions are credited to the account
@@ -261,36 +265,33 @@ or dropped) is saved in `aigen/runs/`.
 
 ### Daily challenge
 
-Every day has three **target elements**, one per difficulty (🟢 Easy, 🟡 Medium, 🔴 Hard), the same for
-everyone. On the home page press **Play** on a tier and you get a private workspace with only the
-starting elements. Discover the target while unlocking as **few elements** as you can. Your score is the
-number of elements you have discovered when you find it: the target counts, the starting elements do not,
-and so do detours and elements a recipe makes as a side effect. Lower is better.
+Three targets a day (easy, medium, hard), the same for everyone, played alone from the starting elements. The score is the number of elements unlocked on the way, so lower is better. Three attempts per difficulty per day, no hints, no boards: you see your own best and your streak. Giving up shows a good route.
 
-- It is solo: nobody else can join your attempt, and it does not use one of the game slots.
-- There are no hints, no Djinn and no free Time element. The 📖 Journal still works.
-- You get **3 attempts a day in each tier**. Starting an attempt uses one up, whether or not you finish it,
-  and so does **Start over** or **Try again**. **Continue** (picking up an attempt in progress) is free.
-  The count is kept in `daily.json`, so restarting the server does not reset it. Each tier has its own
-  board of every player's best finished attempt (the earlier finisher wins a tie). An attempt is not
-  saved: leave it and it is gone, though **Continue** brings back one in progress (it is closed
-  10 minutes after you leave it, like any game).
-- Once you find the target the attempt is over, and a message shows your score.
-- The **reference** is how many elements a good route unlocks. It comes from a greedy search with some
-  randomised passes, so it is a number to beat, not a proven minimum.
-- **Reference route:** the steps of that route are shown once you have used all 3 attempts in a tier, or
-  when you press **Give up and show the route** (which uses up your remaining attempts for that tier).
-  Past days in the history always show theirs.
-- **Streak:** the number of days in a row (ending today or yesterday) on which you finished at least one
-  tier, and your best ever.
-- **History:** your results and each day's winner for the last 30 days, under "History" on the home page.
-- **Share:** copies a spoiler-free summary (scores against the reference, per tier, plus your streak).
-- **Weekly board:** each finished tier-day earns `round(100 x reference / score)` points (100 for matching
-  the reference, more for beating it). The board adds them up per ISO week (Monday to Sunday).
-- "Today" is the date on the computer running the server. The three targets are picked from the date
-  and stored in `daily.json` with their routes, so they do not change if you edit the recipes later.
-  Easy, medium and hard use different depth bands and reference sizes (the constants at the top of
-  `daily.py`; with a small recipe file any element can be picked).
+### Prize challenges
+
+Every 12 hours (from 00:00 and 12:00 on the server's clock) one **prize** is offered, the same for everyone, from the
+private pool (`challenge_pool.json`). Prize challenges open once your **Almanac** holds 100 elements (or if you finished a
+daily challenge before prize challenges were added).
+
+- You play alone, in your own workspace, starting from your Almanac **without the prize**. If you already won it, you make it
+  again, for the streak; there is no second copy.
+- What you discover on the way stays in your Almanac, so progress survives the window. The prize's own recipes work only
+  while it is offered. A prize made from another prize wins you both.
+- A **face** shows how hard it is for you: easy, medium, hard or very hard (green to red), worked out from the combinations
+  on a route from your Almanac. The number is never shown. A prize with only one recipe, or rated very hard to guess, counts
+  one step harder. A prize no route can reach from your Almanac waits until you have found more.
+- No hints, no Djinn, no scores and no boards. When a window closes its prize can no longer be made; the home page then
+  shows one way to make it from the starting elements.
+- **Streak:** days in a row on which you won a prize (either window counts).
+- A prize never offered comes first, then the one offered longest ago.
+
+### The Almanac and levels
+
+Your **Almanac** is every element you have found plus the prizes you have won. It grows in Solo, from prize challenges, and in
+shared games when you make a combination whose ingredients are already in it (even if the room had the result: only you are
+told). Its size, starting elements included, gives your **level** (level 2 at 9 elements, 4 at 25, 9 at 100; each level needs
+two more finds than the one before), shown beside your name to the people you play with. Each new level earns one Solo hint.
+Shared games open at **25** elements.
 
 ### Race mode
 
@@ -334,7 +335,8 @@ python3 server.py [--host 0.0.0.0] [--port 8000]
                   [--saves-dir saves] [--accounts-file accounts.json]
                   [--tls-cert cert.pem --tls-key key.pem]
                   [--idle-minutes 10]
-                  [--drafts-file drafts.json] [--daily-file daily.json] [--solo-file solo.json]
+                  [--drafts-file drafts.json] [--prizes-file prizes.json] [--solo-file solo.json]
+                  [--challenges-file challenges.json]
                   [--snapshot-file reload_snapshot.json] [--pid-file alchemy.pid]
 ```
 
@@ -346,6 +348,8 @@ python3 server.py [--host 0.0.0.0] [--port 8000]
 | `--elements-dir` | `static/elements` next to `server.py` | Where the element pictures are (one `<name>.png` each). Not in git, like the recipe file. |
 | `--saves-dir` | `saves` next to `server.py` | Where saved games are kept. |
 | `--accounts-file` | `accounts.json` next to `server.py` | Usernames and password hashes. |
+| `--max-accounts` | `5000` | The most accounts the server holds; signup is refused beyond it. |
+| `--inactive-days` | `90` | Delete an account nobody has logged in to for this many days, with everything stored under its name (as "delete my account" does). `0` never deletes. Administrators, bots, disabled and unverified accounts are never deleted. Accounts from before last logins were recorded get the full period from the first check. |
 | `--client-ip-header` | none | Behind a trusted proxy, take the visitor's address from this header (Cloudflare: `CF-Connecting-IP`); otherwise `X-Forwarded-For` is used. |
 | `--contact` | none (or `ALCHEMY_CONTACT`) | An email or web address players can reach you at, shown on the terms of use and privacy pages. |
 | `--require-invite` | off | Signup needs a single-use invite code (`accounts_admin.py invite create`; see DEPLOYMENT.md). |
@@ -367,20 +371,25 @@ python3 server.py [--host 0.0.0.0] [--port 8000]
 | `--mr-alchemy` | `on` | Mr Alchemy, the once-per-game visitor of public games (below). `off` switches him off. |
 | `--mr-alchemy-chance` | `1` | The chance (0 to 1) that a game gets his visit at all. |
 | `--mr-alchemy-min`, `--mr-alchemy-max` | `4`, `15` | He comes after a random number of minutes in this range, counting only time with two or more players together. |
-| `--max-games` | `3` | How many games may run at once (daily challenges and races do not count). |
+| `--max-games` | `3` | How many games may run at once (prize challenges and races do not count). |
 | `--max-connections` | `600` | The most connections open at once, event streams included. More are turned away with a 503, so one visitor cannot use up every server thread. |
 | `--max-connections-per-address` | `60` | The most connections one directly connected address may hold open. A trusted proxy is exempt, since every player arrives through it. |
 | `--max-streams-per-client` | `12` | The most event streams one client address (as seen through the proxy headers) may hold open. More get a 429. |
-| `--multiplayer-unlock` | `10` | Achievements an account needs before it can create, resume or join shared games (Solo, the daily challenge and races are always open). Solo and daily-challenge/race achievements count; accounts that already played a shared game with others, and administrators, keep access. `0` opens Multiplayer to everyone. |
+| `--multiplayer-unlock` | `25` | Almanac size an account needs before it can create, resume or join shared games (Solo, the prize card and races are always open); `0` opens them to everyone. |
 | `--no-breach-check` | off | By default a new password is checked against Have I Been Pwned's breach list (only the first 5 characters of its SHA-1 hash are sent), and a password already in a breach is refused. At login the same check runs in the background (at most weekly per account) and the home page then asks the player to change it. If the service cannot be reached the check is skipped. This flag turns it all off. |
 | `--log-file`, `--log-days` | console, 14 | Write the server's messages (logins, failures, admin actions) to a file that starts afresh each midnight, keeping this many days. |
 | `--idle-minutes` | `10` | How long an empty game stays open. |
 | `--drafts-file` | `drafts.json` next to `server.py` | Players' draft recipes and promotion proposals. |
-| `--daily-file` | `daily.json` next to `server.py` | The daily challenge's targets, routes, attempts used and scores (the last 400 days). |
-| `--profile-file` | `profiles.json` next to `server.py` | Each account's achievement counters and the achievements earned in shared games, daily challenges and races. |
+| `--prizes-file` | `prizes.json` next to `server.py` | Each 12-hour window's prize, who won it and streaks. |
+| `--challenges-file` | `challenges.json` next to `server.py` | The challenges players built and each player's saved play of them. |
+| `--daily-file` | `daily.json` next to `server.py` | Where the daily challenge's targets, attempts and scores are kept. |
+| `--profile-file` | `profiles.json` next to `server.py` | Each account's achievement counters and the achievements earned in shared games, prize challenges and races. |
+| `--pool-file` | `challenge_pool.json` next to a recipe file called `recipes.json` | The private pool of challenge prizes, kept out of git like the recipe book. A broken file stops the start; without one there are no prizes. The file must be in an approved folder (below). |
 | `--solo-file` | `solo.json` next to `server.py` | Each account's solo-mode progress and whether it has found everything (which opens Create Recipes). |
 | `--snapshot-file` | `reload_snapshot.json` next to `server.py` | Where running games are parked during a reload. |
 | `--pid-file` | `alchemy.pid` next to `server.py` | Lets `reload.py` find the running server. |
+
+**Approved folders.** The recipe, pool, name-list, snapshot and pid files, and the files the recipe and check tools read or write, must be inside the game's folder, the folder you start from (not your home folder or above it), `ALCHEMY_DATA_DIR`, the live folder (`ALCHEMY_LIVE_DIR`, or `coop-alchemy-live` next to the game) or the system's temporary folder. Anywhere else is refused: a recipe or pool file stops the start.
 
 ## Patching without stopping games
 
@@ -424,7 +433,7 @@ python3 reload.py
   **restarting the server logs everybody out** (and ends the games that were
   running).
 - `accounts.json` is created when the first person registers. Keep it private; it
-  holds the hashes. At most 500 accounts are allowed.
+  holds the hashes. At most 5000 accounts are allowed (change it with `--max-accounts`).
 
 ### Managing accounts
 
@@ -504,6 +513,8 @@ The game reads one JSON file:
 - A recipe's `result` can be one id or a list (the combination then makes several
   elements). `a + b` and `b + a` are the same recipe. Repeats are merged rather
   than rejected.
+- Nothing else may appear: an unknown field (a misspelt `"resutl"`, say), or a number where text belongs, is refused with
+  the element or recipe it is in.
 - `credit` (optional, on an element): who proposed it. The review page's snippet adds it, and the game marks such elements with a ★ in the list and "Player recipe, proposed by …" in the tooltip, so they stay distinguishable from the original recipes after you paste them in. Recipes may carry a `credit` too; it is kept for your records.
 - Pictures: see [Element pictures](#element-pictures). An element without a picture
   shows its emoji (or first letter).
@@ -557,13 +568,14 @@ below, more:
 | Accounts | `accounts.json` | Usernames and password hashes; readable only by you on macOS and Linux. |
 | Saved games | `saves/<game>.json` | One file each; deleted after 3 days. |
 | Draft recipes, promotion proposals | `drafts.json` | Deleted with the account's other data by `accounts_admin.py delete` (proposals stay on record). |
-| Daily challenge targets, attempts and scores | `daily.json` | The last 400 days. A damaged file is reported, never overwritten. |
+| Prizes offered, wins and streak days | `prizes.json` | The last 400 days. A damaged file is reported, never overwritten. |
+| Built challenges and saved play of them | `challenges.json` | Until deleted by the maker, an administrator or account deletion. |
 | Icon designs and proposals | `icons.json`, `icon_files/` | Deleting an account deletes its designs; proposals stay on record. |
 | Which design patches are on | `patches_state.json` | `off`, `preview` or `on` per patch; the patches themselves are files in `patches/`. |
 | Running games | memory only | Lost if the server stops; `reload.py` carries them across a restart via `reload_snapshot.json`. |
 
 If you keep the project in git, add `accounts.json`, `saves/`, `*.pem`,
-`drafts.json`, `daily.json`, `reload_snapshot.json*`, `alchemy.pid`, `aigen/cache/`, `aigen/model.json` and
+`drafts.json`, `daily.json`, `prizes.json`, `challenges.json`, `reload_snapshot.json*`, `alchemy.pid`, `aigen/cache/`, `aigen/model.json` and
 `aigen/runs/` to `.gitignore`.
 
 ## Going live
@@ -587,10 +599,16 @@ scrolls switches it. The game board has no link; it uses whichever look was chos
 In the Euler look, hovering something with a mouse (`sparkle.js`) turns it black and white inside a pulsing dark aura that throws off black sparkles; touch screens get none of
 it, and with reduced motion only the grey-out stays.
 
+## Damaged records
+
+Every stored record (accounts, solo progress, profiles, saved games, drafts, reports, invites) is checked against its shape in
+`records.py` when it is read. One that does not fit is never rewritten or deleted (except when its account is deleted): the server
+logs `damaged ... record` with the field names, refuses only its owner, and everyone else carries on. Fix it by hand in the file.
+
 ## Guides
 
 **Guides** (`/guides`, linked at the top of the home page) lists every tutorial and opens any of them on demand: the hint guide (in
-the player's solo game), the designer picker's guide and the Icon studio's (designers and administrators only). Each guide lives on
+the player's solo game) and the Icon studio's (designers and administrators only). Each guide lives on
 the page it explains and opens there with `?guide=<name>`; the page says which ones you have seen, and can make them all appear by
 themselves again.
 
@@ -634,7 +652,7 @@ plain `[data-page="home"] h1`: aim a rule with the same ids (`html[data-page="ho
 whose braces do not balance cannot be switched on (it would swallow the patches after it); the Patches panel shows why.
 
 Each patch is **Off** (the default), **Preview** (only administrators and designers see it) or **On** (everyone). Switch them on the
-Operations page (*Design patches*), in the designer picker (*Patches*, which also reloads the patch styles in place), or with
+Operations page (*Design patches*), or with
 `python3 patches.py list` and `python3 patches.py on|preview|off <name>`. The state is kept in `patches_state.json` (not in git); the patch
 files are code and are committed. Every page links `/patches.css`, which holds the patches that apply to whoever asks, so a change shows
 when a page is next loaded and nothing needs a restart. To keep a patch for good, move its rules into `static/style.css` (or `euler.css`) and
@@ -675,11 +693,13 @@ skipped if `recipes.json` is missing.
 | `CI.md`, `pyproject.toml`, `sonar-project.properties`, `.github/` | The checks every pull request must pass (Ruff, tests with coverage, SonarQube, CodeQL) and how Ruff and Sonar are kept in agreement. See CI.md. |
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.env.example` | Run the game, and its Cloudflare Tunnel, in containers on any host (not yet built: see DEPLOYMENT.md). |
 | `touch_check.py` | Drives a real Chrome as a phone, a tablet and a desktop, with real touch input, and checks layout and gestures (needs Chrome or Edge installed). |
+| `net_check.py` | Drives a real Chrome through a relay that goes silent, refuses or crawls, and checks what the game page does (about 5 minutes). |
 | `bench_load.py` | Load test: rooms of players and solo players against a real server; CPU, memory, threads, delay, errors. |
 | `bench_cursor.py` | Measures what shared cursors cost the server (`python3 bench_cursor.py`): connections, latency, delivery, CPU. |
 | `recipes.py`, `hints.py` | Recipe file loading and checking; hint logic. |
 | `race.py` | Race rooms: lobby, countdown, standings and the winner. |
-| `daily.py` | The daily challenge: picking the targets, reference routes, score boards, streaks and the weekly board. |
+| `prizes.py`, `challenges.py`, `routes.py` | Prize windows, wins and streaks; the challenge object and access check; the route search. |
+| `custom.py` | The challenges players build and the saved play of them. |
 | `validate_recipes.py`, `recipe_report.py`, `recipe_flowchart.py` | Recipe tools. |
 | `static/` | The pages: login, home, game, race and the rest; they adapt to phones, tablets and desktops. |
 | `static/create.*`, `static/admin.*` | The Create Recipes page and the admin review page. |
@@ -688,7 +708,7 @@ skipped if `recipes.json` is missing.
 | `static/elements/` | Element pictures, one PNG per element. |
 | `aigen/` | The optional AI suggestion tool (see *AI suggestions*); `python3 -m aigen --help`. |
 | `image_check.py` | Lists elements without a picture and pictures that match nothing. |
-| `test_coop.py`, `test_reload.py`, `test_drafts.py`, `test_daily.py`, `test_race.py`, `test_aigen.py`, `test_security.py`, `test_invites.py`, `test_signup_checks.py`, `test_keepalive.py`, `test_accounts_cache.py`, `test_cursors.py`, `test_ops.py`, `test_api_docs.py`, `test_account_tools.py`, `test_logging.py`, `test_deploy_files.py`, `test_safety.py`, `test_recipes.json` | Tests and their fixed recipe set. |
+| `test_coop.py`, `test_reload.py`, `test_drafts.py`, `test_prizes.py`, `test_race.py`, `test_aigen.py`, `test_security.py`, `test_invites.py`, `test_signup_checks.py`, `test_keepalive.py`, `test_network.py`, `test_accounts_cache.py`, `test_cursors.py`, `test_ops.py`, `test_api_docs.py`, `test_account_tools.py`, `test_logging.py`, `test_deploy_files.py`, `test_safety.py`, `test_recipes.json` | Tests and their fixed recipe set. |
 
 ## Troubleshooting
 
