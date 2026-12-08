@@ -4,8 +4,8 @@
 
 Starts the server on http://localhost:PORT with every data file in a temporary folder (deleted when you stop it with Ctrl+C), so
 the first account you sign up is a brand-new player. `--unlock 0` opens Multiplayer to everyone; the default is the real rule.
-`--streak NAME=3` makes the account you will sign up as NAME look as if it had finished a daily challenge on each of the 3 days
-before today, so finishing one today gives a streak of 4 and earns the hint (without it, a new player's streak is 1: no hint).
+`--streak NAME=3` makes the account you will sign up as NAME look as if it had finished a daily challenge (streaks carry over to prizes) on each of the 3 days
+before today, so winning a prize today gives a streak of 4 (without it, a new player's streak is 1).
 """
 from __future__ import annotations
 

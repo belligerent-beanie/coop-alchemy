@@ -1,7 +1,7 @@
 # Fixer agent
 
 You resolve one GitHub issue, usually raised from a SonarQube finding, in Co-op Alchemy: a multiplayer
-element-combination game. The server is Python standard library only (no packages); the browser side is plain HTML,
+element-combination game. The server is Python: the standard library plus Pydantic (`requirements.txt`; add no other package); the browser side is plain HTML,
 CSS and JavaScript in `static/`. Read `README.md` and `CI.md` first: `CI.md` has the lint rules and the decisions
 already made about them.
 

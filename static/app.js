@@ -39,23 +39,75 @@ let cursorShown = false;
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function api(path, body = {}) {
-  const send = () => fetch(BASE + path, {
-    method: "POST",
-    headers: Auth.headers({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ ...body, player: me.token }),
-  });
-  let res;
+// ---- the connection -------------------------------------------------------------------------------------------------------
+// The server speaks on the event stream every 3 s. Silence means the connection is gone even if nothing says so (Wi-Fi often
+// fails that way): the page then says so, pauses the board and keeps trying. Nothing is sent while it is gone, and every
+// action carries the server's own time, so one that was stuck on the way is refused instead of happening much later.
+const REQUEST_MS = 8000;      // a request still unanswered is given up
+const TICKET_MS = 7000;
+const SILENCE_MS = 9000;      // nothing heard for this long: the connection is gone
+const OPENING_MS = 15000;     // the first message of a new stream may take this long on a slow link
+const RETRY_MS = [3000, 4500]; // the longest wait between two tries to reconnect, picked at random in this range
+const NOT_SENT = "No connection, so that was not done.";
+const SENT_WHILE_LOST = new Set(["/ticket", "/join"]);   // what reconnecting needs
+// Doing these twice is the same as doing them once, so they may be tried again; adding, combining, wishing and the like may not.
+const REPEATABLE = new Set(["/cursor", "/tile/move", "/tile/grab", "/tile/drop", "/tile/remove", "/journal", "/join"]);
+const CHANGES_BOARD = new Set(["/combine", "/tile/add", "/tile/grab", "/tile/drop", "/tile/remove", "/tiles/clear", "/genie"]);
+let linkLost = false;
+let serverClock = null;       // {server, at}: the server's time, and this page's clock when it was heard
+let heardAt = 0;              // when the open stream last said anything
+let streaming = false;        // the open stream has sent its first message
+let attempt = 0;              // connect() calls so far: a later one cancels an earlier one still waiting
+
+function setClock(now) {
+  if (typeof now === "number") serverClock = { server: now, at: performance.now() };
+}
+
+/** One request with a time limit; resolves to [response, parsed body]. */
+async function request(path, payload) {
+  const control = new AbortController();
+  const timer = setTimeout(() => control.abort(), path === "/ticket" ? TICKET_MS : REQUEST_MS);
   try {
-    res = await send();
-  } catch (_) { // the connection dropped, e.g. the server is reloading: try once more
-    await sleep(1500);
-    res = await send();
+    const res = await fetch(BASE + path, {
+      method: "POST", headers: Auth.headers({ "Content-Type": "application/json" }), body: payload, signal: control.signal,
+    });
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (err) {
+      if (control.signal.aborted) throw err;   // otherwise: a non-JSON error page
+    }
+    return [res, data];
+  } catch (err) {
+    if (!control.signal.aborted) throw err;
+    Net.note(null);
+    throw Object.assign(new Error(NO_CONNECTION), { offline: true, timedOut: true, cause: err });
+  } finally {
+    clearTimeout(timer);
   }
-  let data = {};
+}
+
+async function api(path, body = {}) {
+  const refuse = () => Object.assign(new Error(NOT_SENT), { offline: true });
+  if (linkLost && !SENT_WHILE_LOST.has(path)) throw refuse();
+  const sent = serverClock ? { sent: Math.round(serverClock.server + performance.now() - serverClock.at) } : {};
+  const payload = JSON.stringify({ ...body, ...sent, player: me.token });
+  let res;
+  let data;
   try {
-    data = await res.json();
-  } catch (_) { /* non-JSON error page */ }
+    try {
+      [res, data] = await request(path, payload);
+    } catch (err) { // refused or cut, e.g. the server is reloading: try once more if a second go cannot do harm
+      if (err.timedOut || !REPEATABLE.has(path)) throw err;
+      await sleep(1500);
+      if (linkLost && !SENT_WHILE_LOST.has(path)) throw refuse();
+      [res, data] = await request(path, payload);
+    }
+  } catch (err) {
+    // The server may or may not have done it. If the stream is alive, ask for the board again; if not, the watchdog will.
+    if (CHANGES_BOARD.has(path) && !linkLost && performance.now() - heardAt < SILENCE_MS / 2) void connect();
+    throw err;
+  }
   if (!res.ok) {
     if (res.status === 401) { // the login session ended (server restarted, or the account was changed)
       Auth.clear();
@@ -104,7 +156,7 @@ class LatestSender {
 
 // Sharing my own pointer. The page only records where the pointer is; a timer sends the newest position at most 20
 // times a second, skips a tick while the previous send is still on its way, never repeats a position, and sends nothing
-// at all while I am alone in the room (daily challenges and races), since there is nobody to show it to.
+// at all while I am alone in the room (prize challenges and races), since there is nobody to show it to.
 const CURSOR_TICK_MS = 50;
 let wantedCursor = null;   // the position to share next ({x, y}, or {x: null, y: null} to hide); null = nothing new
 let lastSentCursor = null;
@@ -115,7 +167,7 @@ function shareCursor(pos) {
 }
 
 async function sendCursorTick() {
-  if (cursorBusy || wantedCursor === null || !me.token) return;
+  if (cursorBusy || wantedCursor === null || !me.token || linkLost) return;
   if (players.size <= 1) { // nobody else is here
     wantedCursor = null;
     lastSentCursor = null;
@@ -227,15 +279,38 @@ function upsertElement(raw) {
 
 let race = null;        // {id, goal, goal_count, target} when this game is a racer's world
 let raceTimer = null;
-let challenge = null;   // {date, target, reference, starters, done} when this game is a daily challenge attempt
+let challenge = null;   // {window, target, colour, closes_in, done} when this game is a prize run
+let challengeCloses = 0;   // when its window closes, in this page's clock
+let puzzle = null;      // {code, creator, targets, goal_count, ...} when this game is a built challenge
+let puzzleEnds = null;  // when its time runs out, in this page's clock
+
+let daily = null;       // {date, tier, target, reference, starters, done} when this game is a daily challenge attempt
+
+/** A daily attempt: private, never saved, and scored by how many elements were unlocked. */
+function setDaily(d) {
+  daily = d;
+  $("daily-bar").hidden = !d;
+  if (!d) return;
+  $("daily-target").textContent = `${d.target.emoji} ${d.target.label}`.trim();
+  $("invite").hidden = true;
+  $("hints").hidden = true;    // the server refuses them too
+  $("end").textContent = "Leave";
+  $("end-title").textContent = "Leave this attempt?";
+  $("end-text").textContent = "You can come back to it from the home page today.";
+  $("end-save").hidden = true;
+  $("end-nosave").textContent = "Leave";
+  $("end-cancel").textContent = "Keep trying";
+}
+
+function showDailyDone(score, reference) {
+  daily.done = score;
+  $("daily-count").textContent = `found with ${score} unlocked`;
+  $("daily-done-text").textContent = `You found it after unlocking ${score} element${score === 1 ? "" : "s"}. The reference route unlocks ${reference}.`;
+  if (!$("daily-done").open) $("daily-done").showModal();
+}
 
 function updateCounter() {
-  if (challenge) {
-    const unlocked = elements.size - challenge.starters;
-    $("count").textContent = `Unlocked ${unlocked}`;
-    $("challenge-count").textContent = `${unlocked} unlocked so far`;
-    return;
-  }
+  if (daily && daily.done === null) $("daily-count").textContent = `${elements.size - daily.starters} unlocked so far`;
   $("count").textContent = `Found ${elements.size} / ${total}`;
 }
 
@@ -281,20 +356,75 @@ function setChallenge(c) {
   challenge = c;
   $("challenge").hidden = !c;
   if (!c) return;
-  $("count").title = "Elements you have unlocked, not counting the starting ones";
-  const info = TIER_INFO[c.tier] || TIER_INFO.medium;
-  $("challenge-tier").textContent = `${info.icon} ${info.label}`;
+  challengeCloses = Date.now() + c.closes_in * 1000;
   $("challenge-target").textContent = `${c.target.emoji} ${c.target.label}`.trim();
-  $("challenge-ref").textContent = c.reference ? `(a good route unlocks ${c.reference})` : "";
-  $("invite").hidden = true;   // a private attempt: nobody else can join it
-  $("hints").hidden = true;    // no hints in the challenge (the server refuses them too)
+  $("challenge-face").replaceChildren(difficultyFace(c.colour));
+  paintChallengeTime();
+  $("invite").hidden = true;   // a private run: nobody else can join it
+  $("hints").hidden = true;    // no hints in a prize challenge (the server refuses them too)
   $("end").textContent = "Leave";
-  $("end-title").textContent = "Leave this attempt?";
-  $("end-text").textContent = "Attempts are not saved. You can start a new one from the home page.";
+  $("end-title").textContent = "Leave this prize?";
+  $("end-text").textContent = "What you have found stays in your Almanac. You can come back from the home page while the window is open.";
   $("end-save").hidden = true;
   $("end-nosave").textContent = "Leave";
   $("end-cancel").textContent = "Keep trying";
 }
+
+function paintChallengeTime() {
+  if (!challenge) return;
+  const left = Math.round((challengeCloses - Date.now()) / 1000);
+  $("challenge-count").textContent = challenge.done ? "won ✓" : left > 0 ? `closes in ${timeLeft(left)}` : "closed";
+}
+
+setInterval(paintChallengeTime, 30000);
+
+/** A challenge another player built: private, every try counts, and the play is kept by itself. */
+function setPuzzle(p) {
+  puzzle = p;
+  $("puzzle").hidden = !p;
+  if (!p) return;
+  puzzleEnds = p.started && p.seconds_left !== null ? Date.now() + p.seconds_left * 1000 : null;
+  $("puzzle-from").textContent = p.creator.toLowerCase() === Auth.user().toLowerCase() ? "Your challenge" : `From ${p.creator}`;
+  paintPuzzle();
+  $("invite").hidden = true;   // a private run: others play it through the challenge's own link
+  $("hints").hidden = true;    // no hints in a challenge (the server refuses them too)
+  $("end").textContent = "Leave";
+  $("end-title").textContent = "Leave this challenge?";
+  $("end-text").textContent = "Your play is kept: come back through the challenge's link. A time limit keeps running.";
+  $("end-save").hidden = true;
+  $("end-nosave").textContent = "Leave";
+  $("end-cancel").textContent = "Keep trying";
+}
+
+function paintPuzzle() {
+  if (!puzzle) return;
+  const named = (t) => `${`${t.emoji} ${t.label}`.trim()}${elements.has(t.id) ? " ✓" : ""}`;
+  $("puzzle-goal").textContent = puzzle.goal_count
+    ? `Reach ${puzzle.goal_count} elements (${elements.size} so far)` : `Make ${puzzle.targets.map(named).join(", ")}`;
+  const parts = [puzzle.max_combines ? `${puzzle.combines} / ${counted(puzzle.max_combines, "combination")}` : counted(puzzle.combines, "combination")];
+  const left = puzzleEnds === null ? null : Math.max(0, Math.ceil((puzzleEnds - Date.now()) / 1000));
+  if (left !== null) parts.push(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`);
+  else if (puzzle.seconds_left !== null) parts.push(`${timeLeft(puzzle.seconds_left)} from your first combination`);
+  $("puzzle-count").textContent = puzzle.won ? "solved ✓" : puzzle.failed || left === 0 ? "over" : parts.join(" · ");
+  if (left === 0 && !puzzle.won) showPuzzleEnd("Time's up");
+}
+
+function showPuzzleEnd(title) {
+  if ($("puzzle-done").open) return;
+  $("puzzle-done-title").textContent = title;
+  $("puzzle-done-text").textContent = puzzle.won ? "You solved this challenge." : "The challenge page says whether you can try again.";
+  $("puzzle-done-link").href = `/c/${puzzle.code}`;
+  $("puzzle-done").showModal();
+}
+
+/** After joining or after a try: show where the challenge stands. */
+function updatePuzzle(p) {
+  setPuzzle(p);
+  if (p && p.won) showPuzzleEnd("🎉 Solved!");
+  else if (p && p.failed) showPuzzleEnd(puzzleEnds !== null && puzzleEnds <= Date.now() ? "Time's up" : "Out of tries");
+}
+
+setInterval(() => { if (puzzle && puzzleEnds !== null && !puzzle.won && !puzzle.failed) paintPuzzle(); }, 1000);
 
 /** A solo game: private, saved after every discovery, so there is nothing to invite or to save. */
 let solo = false;
@@ -310,52 +440,14 @@ function setSolo(on) {
   $("end-cancel").textContent = "Stay";
 }
 
-let shareStreak = 0;   // the player's streak, for the "Copy result" text
-
-function showChallengeDone(score, reference, hintReward) {
+function showChallengeDone(streak) {
   const target = challenge.target;
-  const beat = reference ? (score < reference ? " That beats the reference route!"
-    : score === reference ? " That matches the reference route." : ` The reference route unlocks ${reference}.`) : "";
-  $("challenge-done-text").textContent =
-    `You found ${`${target.emoji} ${target.label}`.trim()} after unlocking ${score} element${score === 1 ? "" : "s"}.${beat}`;
-  const reward = $("challenge-done-hint");
-  reward.hidden = !hintReward;
-  if (hintReward) reward.textContent = `💡 Streak bonus: +1 hint for Solo (you now have ${hintReward.hints}).`;
-  challenge.done = score;
-  $("challenge-count").textContent = `found it with ${score} unlocked`;
+  const run = streak > 1 ? ` That makes ${streak} days in a row.` : "";
+  $("challenge-done-text").textContent = `${`${target.emoji} ${target.label}`.trim()} is now a Prize Element in your Almanac.${run}`;
+  challenge.done = true;
+  paintChallengeTime();
   if (!$("challenge-done").open) $("challenge-done").showModal();
-  void showAttemptsLeft();
 }
-
-/** Shows on the "Try again" button how many attempts are left in this tier today (none: it is disabled). */
-async function showAttemptsLeft() {
-  try {
-    const d = await Auth.fetch("/daily");
-    const mine = d.tiers.find((t) => t.tier === challenge.tier);
-    const left = d.attempts_max - (mine ? mine.attempts_used : 0);
-    shareStreak = d.streak.current;
-    $("challenge-again").disabled = left <= 0;
-    $("challenge-again").textContent = left > 0 ? `Try again (${left} left)` : "No attempts left in this tier";
-  } catch (_) { /* the button still works; the server refuses it if none are left */ }
-}
-
-$("challenge-again").addEventListener("click", async () => {
-  $("challenge-again").disabled = true;
-  try {
-    const data = await Auth.fetch("/daily/start", { tier: challenge.tier, fresh: true });
-    location.href = data.url;
-  } catch (err) {
-    $("challenge-done-error").textContent = err.message;
-    $("challenge-again").disabled = false;
-  }
-});
-
-$("challenge-copy").addEventListener("click", async () => {
-  const line = resultLine(challenge.tier, challenge.done, challenge.reference);
-  const ok = await copyText(shareText(challenge.date, [line], shareStreak));
-  $("challenge-done-error").textContent = ok ? "" : "Could not copy. Select the result and copy it by hand.";
-  $("challenge-copy").textContent = ok ? "Copied!" : "Copy result";
-});
 
 $("filter").addEventListener("input", () => {
   for (const node of itemEls.values()) node.hidden = !matchesFilter(node);
@@ -413,6 +505,13 @@ function setPlayers(list) {
     name.textContent = p.name;
     li.dataset.pid = p.pid;
     li.append(dot, name);
+    if (p.level) {
+      const rank = document.createElement("span");
+      rank.className = "level";
+      rank.textContent = `Lv ${p.level}`;
+      rank.title = `Almanac level ${p.level}`;
+      li.append(rank);
+    }
     if (p.pid === me.pid) {
       const you = document.createElement("span");
       you.className = "you";
@@ -812,6 +911,10 @@ async function finishTileDrag(d, clientX, clientY) {
     }
   } catch (err) {
     toast(err.message, "error");
+    if (err.offline) { // nothing more can be said to the server: put the tile back, so that it does not hide another
+      cancelDrag(d);
+      return;
+    }
     if (tiles.has(d.id)) {
       try {
         await api("/tile/drop", { tile: d.id, x, y });
@@ -822,6 +925,13 @@ async function finishTileDrag(d, clientX, clientY) {
 }
 
 // ---- dragging an element out of the list ------------------------------------------------------
+
+function dropItemDrag() {
+  if (!itemDrag) return;
+  if (itemDrag.ghost) itemDrag.ghost.remove();
+  itemDrag = null;
+  setTarget(null);
+}
 
 function onItemPointerDown(e) {
   if (e.button !== 0 || drag || itemDrag) return;
@@ -1393,7 +1503,7 @@ function paintHintsLeft() {
   if (hintsLeft !== null) {
     note.textContent = hintsLeft > 0
       ? `You have ${hintsLeft} hint${hintsLeft === 1 ? "" : "s"} left. A hint that finds nothing is free.`
-      : "You are out of hints. Finish a daily challenge on a streak of 2 or more days to earn another.";
+      : "You are out of hints. Each new Almanac level gives you one more.";
   }
   $("hints").querySelectorAll("button[data-hint], #hint-find button").forEach((b) => { b.disabled = hintsLeft === 0; });
 }
@@ -1529,6 +1639,10 @@ function playVisitor(d) {
 }
 
 const handlers = {
+  ping(d) {
+    setClock(d.now);
+  },
+
   visitor(d) {
     playVisitor(d);
   },
@@ -1536,6 +1650,7 @@ const handlers = {
   ended({ by, saved, awards }) {
     gameEnded = true;
     if (source) source.close();
+    hideOffline();
     forget();
     $("ended-title").textContent = "This game has ended";
     $("ended-text").textContent = `${by} ended the game. ` + (saved
@@ -1572,6 +1687,7 @@ const handlers = {
     flourish(`${d.icon} ${d.title}`, "Achievement unlocked", "epic");
   },
   snapshot(s) {
+    setClock(s.now);
     me.pid = s.you;
     gameCreator = s.game.creator || "";
     total = s.total;
@@ -1579,12 +1695,13 @@ const handlers = {
     document.title = `${s.game.name} · Co-op Alchemy`;
     setGenie(s.genie);
     setChallenge(s.challenge);
+    setDaily(s.daily);
     setRace(s.race);
     setSolo(s.game.solo === true);
     hintsLeft = typeof s.game.hints_left === "number" ? s.game.hints_left : null;
     paintHintsLeft();
     maybeShowHintTutorial();
-    $("emote-open").hidden = !!(s.challenge || s.race || s.game.solo);   // emotes are for shared games
+    $("emote-open").hidden = !!(s.challenge || s.daily || s.puzzle || s.race || s.game.solo);   // emotes are for shared games
     if (!$("emote-open").hidden && !emoteList.length) void loadEmotes();
     clearAllTiles();
     elements.clear();
@@ -1597,12 +1714,19 @@ const handlers = {
     setPlayers(s.players);
     s.tiles.forEach((t) => addTile(t));
     updateCounter();
-    if (challenge && challenge.done !== null) showChallengeDone(challenge.done, challenge.reference);
+    if (challenge && challenge.done) showChallengeDone(0);
+    if (daily && daily.done !== null) showDailyDone(daily.done, daily.reference);
+    updatePuzzle(s.puzzle);   // after the elements are in, so its goal can mark what is found
     if (typeof refreshJournal === "function") refreshJournal();
   },
 
   players(s) {
     setPlayers(s.players);
+  },
+
+  almanac(d) {
+    const names = d.elements.map((e) => `${e.emoji || ""} ${e.label}`.trim()).join(", ");
+    toast(`📖 Added to your Almanac: ${names}`);
   },
 
   discovered(d) {
@@ -1683,8 +1807,16 @@ const handlers = {
     void pollRace();
   },
 
+  puzzle(d) {
+    updatePuzzle(d);
+  },
+
+  daily_done(d) {
+    if (daily) showDailyDone(d.score, d.reference);
+  },
+
   challenge_done(d) {
-    if (challenge) showChallengeDone(d.score, d.reference, d.hint_reward);
+    if (challenge) showChallengeDone(d.streak);
   },
 
   tiles_cleared(d) {
@@ -1694,45 +1826,119 @@ const handlers = {
 };
 
 let reconnectTimer = null;
-let reconnectFailures = 0;   // in a row; reset when the stream opens
+let reconnectFailures = 0;   // in a row; reset when a stream sends its first message
 
-/** Try connect() again after a wait that grows with each failure in a row (Net.backoff), and never before the server's
- *  busy period (Net.wait) is over. The first retry still comes quickly (1 to 2 s), which covers a server reload. */
+/** Show the lost state and pause the board: whatever is half done is put back, and nothing more is sent. */
+function linkDown() {
+  if (linkLost || gameEnded) return;
+  linkLost = true;
+  $("offline").hidden = false;
+  $("app").classList.add("paused");
+  $("status").classList.remove("on");
+  if (drag) cancelDrag(drag);
+  dropItemDrag();
+  wantedCursor = null;
+  lastSentCursor = null;
+}
+
+function hideOffline() {
+  linkLost = false;
+  $("offline").hidden = true;
+  $("app").classList.remove("paused");
+}
+
+/** The first message of a new stream arrived: the board it carries is the true one. */
+function linkUp() {
+  const wasLost = linkLost;
+  streaming = true;
+  reconnectFailures = 0;
+  hideOffline();
+  $("status").classList.add("on");
+  letGo();
+  if (wasLost) toast("Back online");
+}
+
+/** A page starting afresh has nothing in its hand: put down any tile the server still thinks it holds (the drop may have been
+ *  lost with the old connection), so that others can move it. */
+function letGo() {
+  for (const [id, t] of tiles) {
+    if (t.data.held_by !== me.pid || drag?.id === id) continue;
+    const { x, y } = t.data;
+    api("/tile/drop", { tile: id, x, y }).then(() => settle(id, x, y)).catch(() => { /* gone, or already free */ });
+  }
+}
+
+/** Try connect() again: 1 to 2 s after the first failure, then every 3 to 4.5 s, and never before a wait the server itself
+ *  asked for (a busy server), so a network that comes back is used within seconds. */
 function reconnectLater() {
   clearTimeout(reconnectTimer);
   reconnectFailures += 1;
-  reconnectTimer = setTimeout(connect, Math.max(Net.backoff(reconnectFailures), Net.wait()));
+  const cap = RETRY_MS[0] + Math.random() * (RETRY_MS[1] - RETRY_MS[0]);
+  reconnectTimer = setTimeout(connect, Math.max(Math.min(Net.backoff(reconnectFailures), cap), Net.serverWait()));
 }
 
-// Back in view (a laptop opened again, a tab switched to) while a reconnect is waiting: try now, unless the server said to wait.
+/** The open stream failed or went silent. */
+function dropStream() {
+  if (source) source.close();
+  source = null;
+  if (gameEnded) return;
+  linkDown();
+  reconnectLater();
+}
+
+setInterval(() => {   // a connection can die without a word: silence is the sign
+  if (source && !gameEnded && !document.hidden && performance.now() - heardAt > (streaming ? SILENCE_MS : OPENING_MS)) dropStream();
+}, 1000);
+
+/** Try now if the board is waiting to reconnect (and the server did not ask us to wait). */
+function retryNow() {
+  if (!gameEnded && me.token && linkLost && !Net.serverWait()) void connect();
+}
+
+// Back in view (a laptop opened again, a tab switched to): look at once whether the stream is still alive.
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && reconnectTimer && !gameEnded && !Net.wait() && !$("status").classList.contains("on")) void connect();
+  if (document.hidden) return;
+  if (source && performance.now() - heardAt > SILENCE_MS) dropStream();
+  retryNow();
 });
+window.addEventListener("online", () => { reconnectFailures = 0; retryNow(); });
+window.addEventListener("offline", () => { if (source) dropStream(); });
 
 /** Opens the event stream with a one-time ticket, so the player token never appears in a URL. */
 async function connect() {
   clearTimeout(reconnectTimer);
+  attempt += 1;
+  const mine = attempt;
   if (source) source.close();
+  source = null;
   let ticket;
   try {
     ticket = (await api("/ticket")).ticket;
   } catch (err) {
-    if (gameEnded) return;
-    if (err.status === 403 || err.status === 404) void rejoin(); // the server no longer knows us (e.g. it restarted)
-    else reconnectLater();                                  // busy or unreachable: keep trying, more slowly each time
+    if (gameEnded || mine !== attempt) return;
+    if (err.status === 403 || err.status === 404) {
+      void rejoin();         // the server no longer knows us (e.g. it restarted)
+    } else {
+      linkDown();            // busy or unreachable: keep trying
+      reconnectLater();
+    }
     return;
   }
-  source = new EventSource(`${BASE}/events?ticket=${encodeURIComponent(ticket)}`);
+  if (gameEnded || mine !== attempt) return;
+  const stream = new EventSource(`${BASE}/events?ticket=${encodeURIComponent(ticket)}`);
+  source = stream;
+  streaming = false;
+  heardAt = performance.now();
   for (const [name, handler] of Object.entries(handlers)) {
-    source.addEventListener(name, (e) => handler(JSON.parse(e.data)));
+    stream.addEventListener(name, (e) => {
+      if (stream !== source && name !== "ended") return;
+      heardAt = performance.now();
+      handler(JSON.parse(e.data));
+      if (name === "snapshot") linkUp();
+    });
   }
-  source.onopen = () => { reconnectFailures = 0; $("status").classList.add("on"); };
-  source.onerror = () => {
-    $("status").classList.remove("on");
-    // A ticket works once, so the browser's own retry cannot reuse it: close and ask for a fresh one.
-    source.close();
-    if (!gameEnded) reconnectLater();
-  };
+  // A ticket works once, so the browser's own retry cannot reuse it: close and ask for a fresh one.
+  stream.onerror = () => { if (stream === source) dropStream(); };
 }
 
 // ---- joining ---------------------------------------------------------------------------------------
@@ -1779,6 +1985,8 @@ function showApp() {
 
 function showJoin(message = "") {
   if (source) source.close();
+  source = null;
+  hideOffline();
   me.token = null;
   cursorShown = false;
   wantedCursor = null;
@@ -1793,9 +2001,14 @@ async function rejoin() {
   rejoining = true;
   try {
     await join();
+    if (!linkLost) toast("Reconnected");   // otherwise "Back online" says so once the board is back
     void connect();
-    toast("Reconnected");
   } catch (err) {
+    if (err.offline || err.status === 429 || err.status === 503) { // not a refusal: we cannot get through yet
+      linkDown();
+      reconnectLater();
+      return;
+    }
     forget();
     showJoin(`Lost connection to the server and could not rejoin (${err.message}).`);
   } finally {
@@ -1880,7 +2093,7 @@ $("cat").addEventListener("click", () => {
     me.name = name;
     showApp();
     void connect();
-  } else if (["race-", "solo-", "daily-"].some((prefix) => GAME_ID.startsWith(prefix))) {
+  } else if (["race-", "solo-", "daily-", "prize-", "custom-"].some((prefix) => GAME_ID.startsWith(prefix))) {
     // A racer's, solo player's or challenger's world is theirs alone and already open: no "Join" step.
     void loaded.then(() => $("join-form").requestSubmit());
   }

@@ -1,9 +1,9 @@
-"""How many players can one server carry? Runs rooms of players and single-player daily challenges against a real server.
+"""How many players can one server carry? Runs rooms of players and single-player games against a real server.
 
 Usage:
     python3 bench_load.py [--scenarios 1x5,3x5,10x5,20x5,solo50] [--seconds 12] [--json]
 
-A scenario is ROOMSxPLAYERS (for example 10x5: ten rooms of five players) or soloN (N players, each in their own daily-challenge
+A scenario is ROOMSxPLAYERS (for example 10x5: ten rooms of five players) or soloN (N players, each in their own solo
 world). Every player logs in, joins, holds an event stream, and then behaves like a person: in a room the cursor moves for 3 s and
 rests for 2 s (20 updates a second while moving) and a tile is placed every 2 s; alone, only the tile. The server runs as its own
 process on throwaway data, with the rate limits lifted so thousands of logins are possible.
@@ -106,7 +106,7 @@ def run_scenario(spec: str, seconds: float, server_dir: Path = BASE_DIR) -> dict
     server = subprocess.Popen(
         [sys.executable, "-c", code, "--host", "127.0.0.1", "--port", str(port), "--recipes", str(recipe_file(server_dir)),
          "--accounts-file", str(folder / "a.json"), "--saves-dir", str(folder / "saves"), "--drafts-file", str(folder / "d.json"),
-         "--daily-file", str(folder / "daily.json"), "--snapshot-file", str(folder / "s.json"), "--pid-file", str(folder / "p.pid"),
+         "--daily-file", str(folder / "daily.json"), "--prizes-file", str(folder / "prizes.json"), "--snapshot-file", str(folder / "s.json"), "--pid-file", str(folder / "p.pid"),
          "--reports-file", str(folder / "r.json"), "--max-games", str(max(rooms, 1)), "--multiplayer-unlock", "0"],
         cwd=str(server_dir), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -130,7 +130,7 @@ def run_scenario(spec: str, seconds: float, server_dir: Path = BASE_DIR) -> dict
                 slugs.append(game["id"]); tokens.append(joined["token"]); pids.append(joined["pid"]); rooms_of.append(r)
         for s in range(solo):
             tab = tabs[rooms * per_room + s]
-            status, game = tab.call("POST", "/daily/start", {"tier": "easy"})
+            status, game = tab.call("POST", "/solo/start", {})
             assert status == 200, game
             status, joined = tab.call("POST", f"/g/{game['id']}/join", {})
             assert status == 200, joined

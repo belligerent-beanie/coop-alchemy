@@ -1,4 +1,4 @@
-"""Co-op Alchemy server (standard library only).
+"""Co-op Alchemy server.
 
 Run:
     python3 server.py [--host 0.0.0.0] [--port 8000]
@@ -20,7 +20,7 @@ HTTP API
     GET  /lan                                -> {"base"}   the address other players use (for invite links)
     GET  /games                         -> {"games": [...], "max_games"}   (a game has "recent": true if the
                                            caller left it within the last 30 minutes and it is still running;
-                                           the caller's own daily attempt is listed with "private": true)
+                                           the caller's own prize run is listed with "private": true)
     POST /games         {"name"}        -> {"id", "name", "url"}      (409 if 3 games are running)
     GET  /saved                         -> {"games": [...]}  saved games this account played in
     GET  /solo                          -> {"found", "total", "complete", "may_create", "achievements"}   the caller's solo
@@ -57,15 +57,11 @@ HTTP API
     POST /patches/set   {"name", "state"} -> {"patches": [...]}   switch a patch to off, preview or on (administrators and designers)
     POST /solo/start                    -> {"id", "url"}   the caller's private solo game: the one running, or a new one
                                            that carries on from what they found before (saved after every discovery)
-    GET  /daily                         -> today's three challenges (easy, medium, hard) with the caller's results,
-                                           their streak and the weekly board   (see daily.py)
-    GET  /daily/history                 -> {"days": [...]}   the latest days: targets, the caller's best, the winner
-    POST /daily/start   {"tier", "fresh"?} -> {"id", "url"}   the caller's attempt at today's challenge in that tier:
-                                           the one in progress (free), or a new one that uses up one of the 3
-                                           attempts a day in that tier (always a new one with "fresh": true; 409
-                                           when none are left)
-    POST /daily/reveal  {"tier"}        -> {"tier", "route"}   gives up the rest of today's attempts in that tier
-                                           and shows the reference route
+    GET  /prize                         -> this window's prize: {"available", "unlocked", "almanac_size", "needed", "streak",
+                                           "window", "closes_in"}, and once unlocked "target", "colour", "won", "running"
+    GET  /prize/history                 -> {"windows": [...]}   closed windows: the prize, whether you won it, a way to make it
+    POST /prize/start   {}              -> {"id", "url"}   your run at the prize: the one in progress, or a new one from your
+                                           Almanac without the target (403 below 100 elements)
     GET  /races                         -> {"races": [open lobbies], "mine": id or null, "max_races"}
     POST /races         {"goal"}        -> a new race room (goal "target": first to discover a named element;
                                            goal "count": first to have 100 elements); the caller is its host
@@ -124,10 +120,11 @@ from collections import Counter
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import alchemylog
+import api
 from accounts import MAX_ACCOUNTS, SESSION_MAX_SECONDS, AccountStore, account_limit, clean_email, key_of
 from achievements import ACHIEVEMENTS, BADGES, MULTIPLAYER_UNLOCK_AT, describe_badges
 from achievements import describe as describe_achievements
@@ -137,6 +134,7 @@ from breach import BreachChecker
 from captcha import ORIGIN as TURNSTILE_ORIGIN
 from captcha import Turnstile
 from cast import CAST
+from custom import BUILDER_FIELDS, CustomStore
 from daily import DailyStore
 from drafts import DraftStore
 from emotes import emote_list
@@ -152,13 +150,15 @@ from metrics import Metrics, metrics_loop
 from namefilter import NameFilter
 from patches import PatchError, PatchStore
 from pictures import PictureIndex, slugify
+from pool import PoolError, load_pool
+from prizes import PrizeStore
 from profiles import ProfileStore, profile_loop
 from ratelimit import ACTION_BURST, ACTION_RATE, MOTION_BURST, MOTION_RATE, TokenBuckets
 from recipes import RecipeError, load_recipes
 from reports import REASONS, ReportStore, clean_note
 from saves import SaveStore
 from solo import SoloStore
-from state import GameError, GameState
+from state import GameError, GameState, heartbeat, stamp
 from throttle import Throttle, TicketStore, client_ip, parse_networks, throttle_key
 from visitor import VisitorPolicy, is_reserved
 
@@ -166,7 +166,9 @@ BASE_DIR = Path(__file__).resolve().parent
 MAX_BODY = 4096
 MAX_ICON_BODY = 800_000   # an icon design with its pixel layers and PNG (iconstore.py bounds each part); /icons/save only
 MAX_DRAIN = 65536  # an unread request body up to this size is read and thrown away before the connection closes
-KEEPALIVE_SECONDS = 3  # a closed browser is noticed on the second failed write, so about 6 s
+KEEPALIVE_SECONDS = 3  # a heartbeat this often: a closed browser is noticed on the second failed write, a silent one by the page
+ACTION_MAX_AGE_MS = 10_000   # an action older than this is not carried out: it was stuck behind a broken connection
+TOO_LATE = "that arrived too late (your connection was interrupted), so nothing was changed"
 SESSION_COOKIE = "alchemy_session"   # HttpOnly, so scripts on the page cannot read it; also accepted: an X-Session header (API clients)
 MAX_CONNECTIONS_PER_PEER = 60   # open connections from one directly connected address (not a trusted proxy, which carries everybody)
 MAX_STREAMS_PER_CLIENT = 12     # open event streams for one client address, found through the proxy headers (several players may share one)
@@ -178,6 +180,7 @@ ACTIONS = ("/end", "/combine", "/cursor", "/emote", "/genie", "/hint", "/journal
            "/tile/drop", "/tile/remove", "/tiles/clear")
 GAME_PATH = re.compile(r"^/g/([a-z0-9-]+)(/[a-z/]*)?$")
 RACE_PATH = re.compile(r"^/races/([a-z0-9-]+)(/(?:join|leave|start))?$")
+CHALLENGE_PATH = re.compile(r"^/c/([A-Za-z0-9_-]{1,32})(/info|/play|/report)?$")   # a challenge somebody built, by its link
 
 # Some systems (notably Windows registries) map .js to text/plain; be explicit.
 mimetypes.add_type("text/javascript", ".js")
@@ -219,12 +222,27 @@ log = logging.getLogger("alchemy.auth")
 SLOW_REQUEST_SECONDS = 1.0   # a request slower than this is logged as a warning, whatever it was
 
 
+def too_late(body: Mapping[str, Any]) -> bool:
+    """True if the page stamped this action (`sent`, in the server's own time) more than ACTION_MAX_AGE_MS ago. A request
+    without a stamp (an older page, a bot) is never late."""
+    sent = body.get("sent")
+    return isinstance(sent, (int, float)) and not isinstance(sent, bool) and stamp() - sent > ACTION_MAX_AGE_MS
+
+
+def default_pool(recipes: str, named: str | None) -> Path | None:
+    """The pool file to load. The private pool belongs to the private book: a made-up recipe file gets none unless one is named."""
+    if named:
+        return Path(named)
+    book = Path(recipes)
+    return book.with_name("challenge_pool.json") if book.name == "recipes.json" else None
+
+
 def log_safe(value: object, limit: int = 40) -> str:
     """Text from a request made safe for a log line: printable ASCII only (anything else becomes '?'), cut to `limit` characters.
 
     Without this a username containing a line break could write a line of its own, such as a forged "login ok".
     """
-    return re.sub(r"[^\x20-\x7e]", "?", str(value))[:limit]
+    return re.sub(r"[^\x20-\x7e]", "?", str(value)).replace("\r", "?").replace("\n", "?")[:limit]
 
 
 def cursor_pid(message: str) -> str | None:
@@ -317,6 +335,8 @@ class AlchemyServer(ThreadingHTTPServer):
         self.patches = PatchStore(BASE_DIR / "patches", None)   # design patches (patches.py; --patches-state-file keeps their state)
         self.games_throttle = Throttle(10, 3600.0)   # games one account may start per hour
         self.reports_throttle = Throttle(5, 3600.0)  # reports one account may send per hour
+        self.builds_throttle = Throttle(30, 3600.0)  # challenges one account may try to build per hour (each is searched for a way)
+        self.challenge_throttle = Throttle(30, 60.0)  # times a minute one account may open or start built challenges
         self.tickets = TicketStore()                 # one-time passes for event streams
         self.motion_limit = TokenBuckets(MOTION_RATE, MOTION_BURST)   # cursor and tile moves per player (ratelimit.py)
         self.action_limit = TokenBuckets(ACTION_RATE, ACTION_BURST)   # every other game request per player
@@ -743,6 +763,27 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.server.registry.daily_status(self._user()))
             elif path == "/daily/history":
                 self._json(200, self.server.registry.daily_history(self._user()))
+            elif path == "/prize":
+                self._json(200, self.server.registry.prize_status(self._user()))
+            elif path == "/prize/history":
+                self._json(200, self.server.registry.prize_history(self._user()))
+            elif path == "/build":
+                self._static("build.html")
+            elif path == "/build/data":
+                self._json(200, self.server.registry.build_data(self._user()))
+            elif path.startswith("/c/"):
+                match = CHALLENGE_PATH.match(path)
+                if match and not match.group(2):
+                    self._static("challenge.html")
+                elif match and match.group(2) == "/info":
+                    user = self._user()
+                    self._limit_challenge_opens(user)
+                    self._json(200, self.server.registry.custom_info(user, match.group(1)))
+                else:
+                    raise GameError(404, "not found")
+            elif path == "/ops/challenges":
+                self._admin()
+                self._json(200, {"challenges": self.server.registry.custom.listing()})
             elif path == "/races":
                 self._json(200, self.server.registry.list_races(self._user()))
             elif path.startswith("/races/"):
@@ -780,7 +821,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     raise GameError(404, "not found")
         except GameError as exc:
-            self._json(exc.status, {"error": exc.message})
+            self._json(exc.status, exc.reply())
 
     def do_POST(self) -> None:
         self._body_read = False
@@ -840,6 +881,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/daily/reveal":
                 self._json(200, self.server.registry.reveal_daily(self._user(), self._read_json().get("tier")))
                 return
+            if path == "/prize/start":
+                self._read_json()
+                game = self.server.registry.start_prize(self._user())
+                self._json(200, {"id": game.slug, "url": f"/g/{game.slug}"})
+                return
+            if path.startswith(("/build/", "/c/")):
+                self._json(200, self._challenge_action(path, self._read_json()))
+                return
             if path == "/races":
                 body = self._read_json()
                 self._json(200, self.server.registry.create_race(self._user(), body.get("goal")))
@@ -898,6 +947,8 @@ class Handler(BaseHTTPRequestHandler):
                 save = body.get("save")
                 if not isinstance(save, bool):
                     raise GameError(400, "say whether to save the game")
+                if too_late(body):
+                    raise GameError(409, TOO_LATE)
                 ending = self.server.registry.get(match.group(1))
                 if ending is not None:
                     self._check_account(ending, ending.authorize(body.get("player")))
@@ -907,7 +958,7 @@ class Handler(BaseHTTPRequestHandler):
             if game is None:
                 raise GameError(404, "that game does not exist (it may have ended)")
             if rest == "/join":
-                if not game.private:   # solo, daily and race worlds are not shared games
+                if not game.private:   # solo, prize and race worlds are not shared games
                     self._require_multiplayer(username)
                 player = game.join(username)
                 self._json(200, {"token": player.token, "pid": player.pid, "name": player.name})
@@ -916,6 +967,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(token, str):
                     raise GameError(400, "missing player token")
                 self._check_account(game, game.authorize(token))
+                if rest != "/journal" and too_late(body):   # reading the journal late does no harm
+                    if rest == "/cursor":
+                        self._json(200, {})
+                        return
+                    raise GameError(409, TOO_LATE)
                 limit = self.server.motion_limit if rest in ("/cursor", "/tile/move") else self.server.action_limit
                 if not limit.allow(token):
                     self.server.bump("actions_limited")
@@ -925,7 +981,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise GameError(429, "slow down: too many requests")
                 self._json(200, run_action(game, rest, token, body))
         except GameError as exc:
-            self._json(exc.status, {"error": exc.message})
+            self._json(exc.status, exc.reply())
 
     # ---- helpers ------------------------------------------------------
 
@@ -933,6 +989,59 @@ class Handler(BaseHTTPRequestHandler):
         wait = self.server.games_throttle.allow(key_of(user))
         if wait:
             raise GameError(429, f"you have started a lot of games: try again in {int(wait) // 60 + 1} minutes")
+
+    def _limit_challenge_opens(self, user: str) -> None:
+        wait = self.server.challenge_throttle.allow(key_of(user))
+        if wait:
+            raise GameError(429, f"slow down: try again in {int(wait) + 1} seconds")
+
+    def _check_invented(self, elements: object) -> None:
+        """The words a builder chose for invented elements pass the same check as other names."""
+        if not isinstance(elements, list):
+            return   # the challenge's own checks refuse it
+        for element in elements:
+            if isinstance(element, dict):
+                for value in (element.get("label"), element.get("emoji"), str(element.get("id", "")).removeprefix("custom:")):
+                    self.server.names.check(value, "element name")
+
+    def _challenge_action(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Building, sharing, deleting, playing and reporting the challenges players make (custom.py)."""
+        user = self._user()
+        registry = self.server.registry
+        if path == "/build/create":
+            fields = {name: body[name] for name in BUILDER_FIELDS if name in body}
+            self._check_invented(fields.get("custom_elements"))
+            if self.server.builds_throttle.allow(key_of(user)):
+                raise GameError(429, "you have made many challenges in the last hour: try again later")
+            return registry.create_custom(user, fields)
+        if path == "/build/delete":
+            return registry.delete_custom(user, body.get("id"))
+        if path == "/build/shared":
+            return registry.shared_custom(user, body.get("id"))
+        match = CHALLENGE_PATH.match(path)
+        if match and match.group(2) == "/play":
+            self._limit_challenge_opens(user)
+            game = registry.start_custom(user, match.group(1))
+            return {"id": game.slug, "url": f"/g/{game.slug}"}
+        if match and match.group(2) == "/report":
+            self._report_challenge(user, match.group(1), body)
+            return {}
+        raise GameError(404, "not found")
+
+    def _report_challenge(self, user: str, code: str, body: dict[str, Any]) -> None:
+        """Tell the administrators about a challenge: it is a report about its maker, naming the challenge."""
+        maker = str(self.server.registry.custom.get(code).creator)
+        if key_of(maker) == key_of(user):
+            raise GameError(400, "you cannot report yourself")
+        reason = body.get("reason")
+        if reason not in REASONS:
+            raise GameError(400, "say what is wrong: name, behaviour or other")
+        note = clean_note(body.get("note"))
+        if self.server.reports_throttle.allow(key_of(user)):
+            raise GameError(429, "you have sent several reports already: the administrators will look at them")
+        if self.server.reports.add(maker, reason, note, f"challenge {code}", user):
+            self.server.bump("reports")
+            log.info("report: %s about a built challenge (%s)", log_safe(reason), "with a note" if note else "no note")
 
     def _report_player(self, slug: str, body: dict[str, Any]) -> None:
         """A player tells the administrators about another player in the same game. Nothing records who sent it."""
@@ -1100,6 +1209,13 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(report_id, str):
                 raise GameError(400, "missing report id")
             return {"dismissed": server.reports.dismiss(report_id)}
+        if path == "/ops/challenges/delete":
+            code = body.get("id")
+            if not isinstance(code, str):
+                raise GameError(400, "missing challenge id")
+            server.registry.delete_custom(None, code)
+            log.info("admin %s deleted challenge %s", admin, log_safe(code))
+            return {}
         if path == "/ops/bots/host":
             runner = server.registry.bots
             if runner is None:
@@ -1163,8 +1279,8 @@ class Handler(BaseHTTPRequestHandler):
             return {"temporary_password": temporary}
         registry = server.registry
         summary = erase_account(username, accounts=accounts, saves=registry.saves, drafts=server.drafts,
-                                daily=registry.daily, invites=server.invites, reports=server.reports,
-                                solo=registry.solo, profiles=registry.profiles, icons=server.icons)
+                                prizes=registry.prizes, daily=registry.daily, invites=server.invites, reports=server.reports,
+                                solo=registry.solo, profiles=registry.profiles, icons=server.icons, custom=registry.custom)
         server.bump("accounts_deleted")
         registry.evict_account(username)
         return {"deleted": summary.as_json()}
@@ -1194,8 +1310,8 @@ class Handler(BaseHTTPRequestHandler):
             raise
         registry = self.server.registry
         summary = erase_account(username, accounts=accounts, saves=registry.saves, drafts=self.server.drafts,
-                                daily=registry.daily, invites=self.server.invites, reports=self.server.reports,
-                                solo=registry.solo, profiles=registry.profiles, icons=self.server.icons)
+                                prizes=registry.prizes, daily=registry.daily, invites=self.server.invites, reports=self.server.reports,
+                                solo=registry.solo, profiles=registry.profiles, icons=self.server.icons, custom=registry.custom)
         self.server.bump("accounts_deleted")
         registry.evict_account(username)
         log.info("account deleted: user %s", username)
@@ -1312,11 +1428,11 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.registry.multiplayer_status(username, self.server.accounts.is_admin(username))
 
     def _require_multiplayer(self, username: str) -> None:
-        """403 until the account has unlocked shared games (10 achievements; see achievements.py)."""
+        """403 until the account has unlocked shared games (its Almanac size; see achievements.py)."""
         status = self._multiplayer(username)
         if not status["unlocked"]:
-            raise GameError(403, f"Multiplayer unlocks after {status['needed']} achievements: you have {status['earned']}. "
-                                 "Play Solo and the daily challenge to earn them.")
+            raise GameError(403, f"Multiplayer unlocks at {status['needed']} elements in your Almanac: you have {status['earned']}. "
+                                 "Play Solo to find more.")
 
     def _game_list(self) -> dict[str, Any]:
         registry = self.server.registry
@@ -1337,6 +1453,7 @@ class Handler(BaseHTTPRequestHandler):
             raise GameError(400, "body must be valid JSON") from None
         if not isinstance(data, dict):
             raise GameError(400, "body must be a JSON object")
+        api.check_request(urlsplit(self.path).path, data)
         return data
 
     def _send_text(self, status: int, text: str, ctype: str) -> None:
@@ -1564,11 +1681,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")  # no Content-Length: the stream ends when the connection does
             self.end_headers()
             self.wfile.write(b"retry: 3000\n\n")
+            beat_at = time.monotonic()
             while not sub.dead:
                 try:
                     message = sub.messages.get(timeout=KEEPALIVE_SECONDS)
                 except queue.Empty:
-                    message = ": keepalive\n\n"
+                    message = ""   # nothing to say but the heartbeat
                 if message is None:  # the game was ended; the "ended" event has already gone out
                     break
                 batch = [message]
@@ -1584,6 +1702,10 @@ class Handler(BaseHTTPRequestHandler):
                         ended = True
                         break
                     batch.append(more)
+                # in a busy room too: the page also reads the server's time from it
+                if not ended and (not message or time.monotonic() - beat_at >= KEEPALIVE_SECONDS):
+                    batch.append(heartbeat())
+                    beat_at = time.monotonic()
                 self.wfile.write("".join(coalesce_cursors(batch)).encode("utf-8"))
                 self.wfile.flush()
                 if ended:
@@ -1635,6 +1757,9 @@ def main() -> int:
     parser.add_argument("--host", default="0.0.0.0")  # noqa: S104  (listens on every interface on purpose: a tunnel/proxy fronts it)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--recipes", default=str(BASE_DIR / "recipes.json"))
+    parser.add_argument("--pool-file",
+                        help="the private pool of challenge prizes (default: challenge_pool.json next to a recipe file called "
+                             "recipes.json; without the file there are no prizes)")
     parser.add_argument("--elements-dir", default=str(BASE_DIR / "static" / "elements"),
                         help="where the element pictures are kept, one <name>.png each (default: static/elements); like the recipe file, "
                              "they are not part of the git repository")
@@ -1690,8 +1815,12 @@ def main() -> int:
                         help="where each account's solo-mode progress is kept (default: ./solo.json)")
     parser.add_argument("--profile-file", default=str(BASE_DIR / "profiles.json"),
                         help="where each account's achievement counters are kept (default: ./profiles.json)")
+    parser.add_argument("--prizes-file", default=str(BASE_DIR / "prizes.json"),
+                        help="where each window's prize, wins and streaks are kept (default: ./prizes.json)")
     parser.add_argument("--daily-file", default=str(BASE_DIR / "daily.json"),
-                        help="where the daily challenge's targets and scores are kept (default: ./daily.json)")
+                        help="where the daily challenge's targets, attempts and scores are kept (default: ./daily.json)")
+    parser.add_argument("--challenges-file", default=str(BASE_DIR / "challenges.json"),
+                        help="the challenges players built and each player's saved play of them (default: ./challenges.json)")
     parser.add_argument("--snapshot-file", default=str(BASE_DIR / "reload_snapshot.json"),
                         help="where running games are parked during a reload (default: ./reload_snapshot.json)")
     parser.add_argument("--pid-file", default=str(BASE_DIR / "alchemy.pid"),
@@ -1711,9 +1840,9 @@ def main() -> int:
     parser.add_argument("--max-games-per-account", type=int, default=1,
                         help="running games one account may have started at once (default 1; 0 for no limit)")
     parser.add_argument("--max-games", type=int, default=MAX_GAMES,
-                        help=f"how many games may run at once (default {MAX_GAMES}); daily challenges and races do not count")
+                        help=f"how many games may run at once (default {MAX_GAMES}); prize challenges and races do not count")
     parser.add_argument("--multiplayer-unlock", type=int, default=MULTIPLAYER_UNLOCK_AT,
-                        help=f"achievements an account needs before it can create or join shared games; 0 opens them to everyone (default {MULTIPLAYER_UNLOCK_AT})")
+                        help=f"Almanac size an account needs before it can create or join shared games; 0 opens them to everyone (default {MULTIPLAYER_UNLOCK_AT})")
     parser.add_argument("--no-breach-check", action="store_true",
                         help="do not ask haveibeenpwned.com whether a password is known from a data breach (only 5 characters of its hash are ever sent)")
     parser.add_argument("--max-connections-per-address", type=int, default=MAX_CONNECTIONS_PER_PEER,
@@ -1738,14 +1867,21 @@ def main() -> int:
                   "(or pass --recipes FILE). test_recipes.json is a small made-up set that is enough to try the game.", file=sys.stderr)
         return 1
 
+    try:
+        # Like the recipe book, the prize pool is private and written by hand: a broken one stops the start; without one there are no prizes.
+        pool_file = default_pool(args.recipes, args.pool_file)
+        pool = load_pool(pool_file, book) if pool_file is not None and pool_file.is_file() else {}
+    except PoolError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     saves = SaveStore(args.saves_dir)
-    registry = GameRegistry(book, max_games=max(1, args.max_games), idle_seconds=args.idle_minutes * 60, saves=saves,
+    registry = GameRegistry(book, pool=pool, max_games=max(1, args.max_games), idle_seconds=args.idle_minutes * 60, saves=saves,
                             pictures=PictureIndex(Path(args.elements_dir), book),
                             visitors=VisitorPolicy(enabled=args.mr_alchemy == "on", chance=min(1.0, max(0.0, args.mr_alchemy_chance)),
                                                    min_seconds=max(0.0, args.mr_alchemy_min) * 60,
                                                    max_seconds=max(0.0, args.mr_alchemy_max) * 60),
-                            daily=DailyStore(args.daily_file, book), solo=SoloStore(args.solo_file),
-                            profiles=ProfileStore(args.profile_file),
+                            prizes=PrizeStore(args.prizes_file, pool), daily=DailyStore(args.daily_file, book), solo=SoloStore(args.solo_file),
+                            profiles=ProfileStore(args.profile_file), custom=CustomStore(args.challenges_file, book, pool),
                             max_per_account=max(0, args.max_games_per_account))
     accounts = AccountStore(args.accounts_file, max_accounts=account_limit(args.max_accounts))
     if not args.no_breach_check:
@@ -1823,6 +1959,8 @@ def main() -> int:
     if server.invites is not None:
         print("Signup needs an invite code. Make some with: python3 accounts_admin.py invite create --count 5")
     print(f"{len(book.elements)} elements, {len(book.lookup)} recipes loaded.")
+    playable = sum(1 for entry in pool.values() if entry.made_by)
+    print(f"{playable} challenge prizes loaded." if pool else "No challenge pool: there are no prizes.")
     if book.notes:
         print(f"{len(book.notes)} repeated recipe(s) were merged or ignored "
               "(run validate_recipes.py to see which).")
@@ -1862,7 +2000,7 @@ def park_games(server: AlchemyServer, thread: threading.Thread | None, registry:
     if thread is not None:
         thread.join()
     time.sleep(0.3)   # let requests already under way finish
-    registry.profiles.flush()
+    registry.flush()
     try:
         write_snapshot(args.snapshot_file, registry, accounts)
         print("Running games saved; a server started in the next few minutes carries them on.")
@@ -1889,7 +2027,7 @@ def run(server: AlchemyServer, registry: GameRegistry, accounts: AccountStore, a
     thread: threading.Thread | None = None
     threading.Thread(target=visitor_loop, args=(registry,), daemon=True, name="mr-alchemy").start()   # a reload re-runs main, so this restarts
     threading.Thread(target=metrics_loop, args=(server.metrics, registry), daemon=True, name="load-samples").start()
-    threading.Thread(target=profile_loop, args=(registry.profiles,), daemon=True, name="profile-saves").start()
+    threading.Thread(target=profile_loop, args=(registry,), daemon=True, name="profile-saves").start()
     if registry.bots is not None:
         threading.Thread(target=bot_loop, args=(registry.bots,), daemon=True, name="companions").start()
     if args.inactive_days > 0:
@@ -1921,7 +2059,7 @@ def run(server: AlchemyServer, registry: GameRegistry, accounts: AccountStore, a
         print("\nStopping.")
         park_games(server, thread, registry, accounts, args)
     finally:
-        registry.profiles.flush()
+        registry.flush()
         server.server_close()
         try:
             info = json.loads(Path(args.pid_file).read_text(encoding="utf-8"))
@@ -1941,8 +2079,9 @@ def erase_inactive(server: AlchemyServer, username: str, idle_seconds: float) ->
     AccountActive if its owner has come back since (nothing is deleted)."""
     registry = server.registry
     erase_account(username, accounts=server.accounts, saves=registry.saves, drafts=server.drafts,
-                  daily=registry.daily, invites=server.invites, reports=server.reports,
-                  solo=registry.solo, profiles=registry.profiles, icons=server.icons, idle_seconds=idle_seconds)
+                  prizes=registry.prizes, daily=registry.daily, invites=server.invites, reports=server.reports,
+                  solo=registry.solo, profiles=registry.profiles, icons=server.icons, custom=registry.custom,
+                  idle_seconds=idle_seconds)
     server.bump("accounts_purged")
     registry.evict_account(username)
 
@@ -1965,7 +2104,7 @@ def reload_in_place(server: AlchemyServer, registry: GameRegistry, accounts: Acc
     Same process id and same listening socket; the new copy restores the snapshot at startup.
     Only returns (by raising) if the snapshot could not be written.
     """
-    registry.profiles.flush()   # the counters are written every few seconds; do not lose the latest to the reload
+    registry.flush()   # counters and Almanac finds are written every few seconds; do not lose the latest to the reload
     write_snapshot(args.snapshot_file, registry, accounts)
     fd = server.socket.fileno()
     os.set_inheritable(fd, True)

@@ -13,15 +13,16 @@ from drafts import DraftStore
 from erasure import erase_account
 from games import GameRegistry
 from invites import InviteStore
+from prizes import PrizeStore
 from recipes import load_recipes
 from saves import SaveStore
 from state import GameError
 from test_coop import RECIPES, call, login_as, serve
-from test_daily import BOOK as DAILY_BOOK
-from test_daily import DAY, seeded_store
 from throttle import Throttle
 
 PASSWORD = "a-long-enough-pass"
+DAILY_BOOK = load_recipes(Path(__file__).resolve().parent / "test_recipes.json")
+WINDOW = "2026-11-04T00"
 
 
 class AccountToolTests(unittest.TestCase):
@@ -171,10 +172,9 @@ class ErasureTests(unittest.TestCase):
         self.drafts = DraftStore(root / "drafts.json")
         self.drafts.create("Ann", DAILY_BOOK, "air", "air", "Wind Storm")
         self.drafts.create("Bob", DAILY_BOOK, "air", "fire", "Steamy")
-        self.daily = seeded_store(root / "daily.json")
+        self.prizes = PrizeStore(root / "prizes.json")
         for who in ("Ann", "Bob"):
-            self.daily.use_attempt(DAY, "medium", who)
-            self.daily.submit(DAY, "medium", who, 4)
+            self.prizes.win(WINDOW, who)
         self.invites = InviteStore(root / "invites.json")
         (code,) = self.invites.create()
         self.invites.finish(self.invites.claim(code), "Ann")
@@ -183,19 +183,18 @@ class ErasureTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def erase(self, name: str = "Ann") -> object:
-        return erase_account(name, accounts=self.accounts, saves=self.saves, drafts=self.drafts, daily=self.daily,
+        return erase_account(name, accounts=self.accounts, saves=self.saves, drafts=self.drafts, prizes=self.prizes,
                              invites=self.invites)
 
     def test_everything_under_the_name_goes(self) -> None:
         summary = self.erase("ann")  # any capitals
         self.assertEqual((summary.saves_deleted, summary.saves_kept_anonymised), (1, 1))
         self.assertEqual((summary.drafts, summary.invite_codes), (1, 1))
-        self.assertGreaterEqual(summary.daily_entries, 2)
+        self.assertEqual(summary.prize_entries, 1)
         self.assertEqual(self.accounts.usernames(), ["Bob"])
         self.assertEqual(self.saves.for_player("Ann"), [])
         self.assertFalse(self.saves.exists("solo"))
-        self.assertEqual(self.daily.best(DAY, "medium", "Ann"), None)
-        self.assertEqual(self.daily.attempts(DAY, "medium", "Ann"), 0)
+        self.assertFalse(self.prizes.won(WINDOW, "Ann"))
         self.assertEqual(self.invites.listing()[0]["used_by"], "(deleted)")
 
     def test_other_players_keep_their_things_and_the_shared_game(self) -> None:
@@ -206,7 +205,7 @@ class ErasureTests(unittest.TestCase):
         self.assertEqual(duo["players"], ["deleted player", "Bob"])
         self.assertEqual(duo["creator"], "")  # Ann created it: nobody can save it again, which is what "no creator" means
         self.assertNotIn("Ann", json.dumps(duo))
-        self.assertEqual(self.daily.best(DAY, "medium", "Bob"), 4)
+        self.assertTrue(self.prizes.won(WINDOW, "Bob"))
         self.assertEqual(len(self.drafts.view("Bob", DAILY_BOOK)["recipes"]), 1)
 
     def test_an_unknown_account_changes_nothing(self) -> None:
@@ -224,7 +223,7 @@ class ErasureTests(unittest.TestCase):
         self.accounts.register("Ann", "password-Ann-2")
         self.assertEqual(self.saves.for_player("Ann"), [])
         self.assertEqual(self.drafts.view("Ann", DAILY_BOOK)["recipes"], [])
-        self.assertEqual(self.daily.attempts(DAY, "medium", "Ann"), 0)
+        self.assertFalse(self.prizes.won(WINDOW, "Ann"))
 
 
 class AccountEndpointTests(unittest.TestCase):
@@ -283,7 +282,7 @@ class AccountEndpointTests(unittest.TestCase):
         self.assertEqual(self.as_user(session, "GET", "/me")[0], 200)  # still here
         status, data = self.as_user(session, "POST", "/account/delete", {"password": f"password-{name}"})
         self.assertEqual(status, 200)
-        self.assertEqual(set(data["deleted"]), {"saves_deleted", "saves_kept_anonymised", "drafts", "daily_entries", "invite_codes", "reports", "solo", "profile", "icon_designs"})
+        self.assertEqual(set(data["deleted"]), {"saves_deleted", "saves_kept_anonymised", "drafts", "prize_entries", "invite_codes", "reports", "solo", "profile", "icon_designs", "challenges", "daily_entries"})
         self.assertEqual(self.as_user(session, "GET", "/me")[0], 401)
         self.assertEqual(call(self.port, "POST", "/login", {"username": name, "password": f"password-{name}"},
                               headers={"X-Session": ""})[0], 401)

@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+import records
 from accounts import key_of
 from state import GameError
 
@@ -57,7 +58,7 @@ class ReportStore:
         reports = data.get("reports") if isinstance(data, dict) else None
         if not isinstance(reports, list):
             raise GameError(500, f"the reports file ({self.path.name}) is not in the expected format")
-        return [r for r in reports if isinstance(r, dict)]
+        return records.split_list(records.Report, reports, "report")
 
     def _save(self, reports: list[dict[str, Any]]) -> None:
         if self.path is None:
@@ -68,7 +69,7 @@ class ReportStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"version": 1, "reports": reports}, handle, ensure_ascii=False, indent=1)
+                json.dump({"version": 1, "reports": [*reports, *getattr(reports, "damaged", [])]}, handle, ensure_ascii=False, indent=1)
             os.replace(tmp, self.path)
         except OSError as exc:
             raise GameError(500, "the report could not be saved") from exc
@@ -77,8 +78,10 @@ class ReportStore:
         """The stored reports without the ones past their retention (call with the lock held)."""
         cutoff = self._clock() - RETENTION_SECONDS
         reports = self._load()
-        kept = [r for r in reports if isinstance(r.get("at"), (int, float)) and r["at"] >= cutoff]
-        if len(kept) != len(reports):
+        damaged = getattr(reports, "damaged", [])
+        current = [r for r in damaged if isinstance(r, dict) and isinstance(r.get("at"), (int, float)) and r["at"] >= cutoff]
+        kept = records.CheckedList((r for r in reports if r["at"] >= cutoff), current)   # retention applies to damaged ones too
+        if len(kept) != len(reports) or len(current) != len(damaged):
             self._save(kept)
         return kept
 
@@ -123,7 +126,7 @@ class ReportStore:
     def dismiss(self, report_id: object) -> bool:
         with self._lock:
             reports = self._fresh()
-            kept = [r for r in reports if r.get("id") != report_id]
+            kept = records.CheckedList((r for r in reports if r.get("id") != report_id), reports.damaged)
             if len(kept) == len(reports):
                 return False
             self._save(kept)
@@ -133,7 +136,11 @@ class ReportStore:
         """Remove every report about an account (used when it is deleted); returns how many entries went."""
         with self._lock:
             reports = self._fresh()
-            kept = [r for r in reports if key_of(str(r.get("user"))) != key_of(username)]
-            if len(kept) != len(reports):
+            def about_someone_else(r: dict[str, Any]) -> bool:
+                return key_of(str(r.get("user"))) != key_of(username)
+
+            kept = records.CheckedList(filter(about_someone_else, reports), filter(about_someone_else, reports.damaged))
+            gone = len(reports) + len(reports.damaged) - len(kept) - len(kept.damaged)
+            if gone:
                 self._save(kept)
-            return len(reports) - len(kept)
+            return gone

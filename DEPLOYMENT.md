@@ -419,7 +419,7 @@ and a contact address. If anyone under 13 could play, check COPPA and similar ru
   injected script cannot read them, and the page keeps only the username. Cross-site POSTs are still refused by the `Origin` check.
   The `X-Session` header is still accepted for API clients and bots, so a leaked token from an API client is still a bearer token.)
 - (Done: sessions end after 24 hours idle or 14 days at most, and new passwords are checked against a local list of common ones: `commonpasswords.py`.)
-- Keep Python patched, and run `pip`-free as now: the stdlib-only design means no dependency to track.
+- Keep Python and the packages in `requirements.txt` patched. They are hash-locked; Dependabot proposes the updates.
 - Run an automated scan (OWASP ZAP) against a staging copy and fix what it finds.
 - Keep `aigen/` and `/admin` away from the public. Put `/admin*` behind the proxy's own auth (basic auth or an
   IP allowlist) as a second lock.

@@ -13,7 +13,7 @@
   document.documentElement.dataset.page = page;
 
   // Design patches that change text: the styles come in /patches.css (linked in <head>); the words are put in here.
-  // Only elements with no children are changed (as the designer picker's Text tool does), and only with text, never markup.
+  // Only elements with no children are changed, and only with text, never markup.
   document.addEventListener("DOMContentLoaded", () => {
     fetch("/patches/text").then((res) => (res.ok ? res.json() : { changes: [] })).then(({ changes }) => {
       for (const change of changes || []) {

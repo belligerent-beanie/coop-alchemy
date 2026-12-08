@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Build your own · Co-op Alchemy</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/euler.css">
+  <link rel="stylesheet" href="/patches.css">
+  <script src="/static/look.js"></script>
+</head>
+<body class="home">
+  <main id="home">
+    <p><a href="/">← Home</a></p>
+    <h1>🧩 Build your own</h1>
+    <p class="muted">Make a challenge and send its link to a friend. It uses only what you have found, plus anything you invent
+      here. Nothing played in it changes anybody's Almanac.</p>
+
+    <section id="locked" class="locked-card" hidden>
+      <h2>🔒 Locked</h2>
+      <p>Building challenges opens at <strong id="locked-needed">100</strong> elements in your Almanac. It holds
+        <strong id="locked-size">4</strong>.</p>
+    </section>
+
+    <form id="builder" hidden>
+      <fieldset>
+        <legend>Goal</legend>
+        <label class="check"><input type="radio" name="goal" value="targets" checked> Make these elements (up to 3)</label>
+        <div id="targets" class="pickers"></div>
+        <button type="button" class="link" id="add-target">Add another</button>
+        <label class="check"><input type="radio" name="goal" value="count"> Reach this many elements:
+          <input id="goal-count" type="number" min="5" max="2000" value="10" aria-label="Number of elements to reach"></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Players start with</legend>
+        <label class="check"><input type="radio" name="start" value="chosen" checked> These elements</label>
+        <div id="starting" class="pickers"></div>
+        <button type="button" class="link" id="add-start">Add another</button>
+        <label class="check"><input type="radio" name="start" value="playbook" id="start-playbook"> Their own Almanac, without the targets</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Your own elements and recipes</legend>
+        <p class="muted">An invented element exists only in this challenge. A recipe adds it beside whatever the pair really makes.</p>
+        <div id="inventions"></div>
+        <button type="button" class="link" id="add-invention">Invent an element</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Limits (leave empty for none)</legend>
+        <label>Most combinations, misses included <input id="limit-combines" type="number" min="1" max="10000"></label>
+        <label>Minutes, from the first combination <input id="limit-minutes" type="number" min="1" max="1440"></label>
+        <label class="check"><input id="retry" type="checkbox" checked> Let players try again after running out</label>
+      </fieldset>
+
+      <fieldset id="proof-box" hidden>
+        <legend>Proof</legend>
+        <p class="muted">The game could not find a way within your limit. Add the combinations that solve it, in order.</p>
+        <div id="proof" class="pickers"></div>
+        <button type="button" class="link" id="add-proof">Add a combination</button>
+      </fieldset>
+
+      <p id="build-error" class="error" role="alert"></p>
+      <p class="home-links"><button type="submit" class="btn big">Make the challenge</button></p>
+    </form>
+
+    <section id="mine-section" hidden>
+      <h2>Your challenges <span id="mine-count" class="muted"></span></h2>
+      <ul id="mine"></ul>
+      <p id="mine-empty" class="muted">You have not made one yet.</p>
+      <p id="mine-message" class="muted" role="status"></p>
+    </section>
+
+    <p class="muted"><a href="/terms">Terms of use</a> · <a href="/privacy">Privacy</a></p>
+  </main>
+  <datalist id="element-names"></datalist>
+  <script src="/static/auth.js"></script>
+  <script src="/static/prize-common.js"></script>
+  <script src="/static/build.js"></script>
+</body>
+</html>
