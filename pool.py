@@ -13,7 +13,6 @@ Nothing in the running game reads the pool so far (see DESIGN_challenges.md).
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -21,6 +20,7 @@ from pydantic import Field, ValidationError
 
 from models import Authored
 from recipes import RecipeBook, id_problem, suggest
+from safepaths import OutsideFolders, approved
 
 Pair = Annotated[list[str], Field(min_length=2, max_length=2)]
 
@@ -97,21 +97,12 @@ def find_pool_problems(data: Any, book: RecipeBook) -> list[str]:
     return _inspect(data, book)[0]
 
 
-def approved_path(path: str | Path) -> str:
-    """The real path of a pool file, refused (PoolError) unless it is inside an approved folder: the game's own folder, the
-    folder the server was started from, or ALCHEMY_DATA_DIR. Symbolic links and ".." are resolved first."""
-    resolved = os.path.realpath(path)
-    folders = [os.path.dirname(os.path.abspath(__file__)), os.getcwd(), os.environ.get("ALCHEMY_DATA_DIR")]
-    for folder in folders:
-        if folder and resolved.startswith(os.path.join(os.path.realpath(folder), "")):
-            return resolved
-    raise PoolError([f"{path} is outside the folders the pool may be read from: put it in the game's folder, "
-                     "or set ALCHEMY_DATA_DIR to the folder that holds it"])
-
-
 def load_pool(path: str | Path, book: RecipeBook) -> dict[str, PoolEntry]:
     """{element id: entry}, in file order; raises PoolError."""
-    safe = approved_path(path)
+    try:
+        safe = approved(path)
+    except OutsideFolders as exc:
+        raise PoolError([str(exc)]) from exc
     try:
         data = json.loads(Path(safe).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:

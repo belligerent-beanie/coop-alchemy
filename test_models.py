@@ -125,11 +125,9 @@ class PoolTests(unittest.TestCase):
         self.assertIn("whitespace", self.problems(lambda e: e[2].update(label="idea ")))
 
     def test_a_file_outside_the_approved_folders_is_refused(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "pool.json"
-            path.write_text(json.dumps(POOL_DATA), encoding="utf-8")
-            with mock.patch.dict(os.environ, {"ALCHEMY_DATA_DIR": ""}), self.assertRaises(PoolError) as caught:
-                load_pool(path, self.book)
+        path = Path(Path(__file__).resolve().anchor) / "not-an-approved-folder" / "pool.json"
+        with mock.patch.dict(os.environ, {"ALCHEMY_DATA_DIR": ""}), self.assertRaises(PoolError) as caught:
+            load_pool(path, self.book)
         self.assertIn("outside the folders", str(caught.exception.problems))
 
     def test_an_invalid_or_unreadable_file_raises(self) -> None:
