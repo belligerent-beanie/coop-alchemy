@@ -51,7 +51,14 @@ CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
                 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
+# the only file names --chrome accepts, as a guard against running some other program by mistake (it checks the name only)
+BROWSER_NAMES = ("chrome", "chrome.exe", "msedge", "msedge.exe", "chromium", "chromium-browser", "google-chrome",
+                 "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable", "Google Chrome", "Microsoft Edge")
+
+
 def find_chrome(explicit: str | None = None) -> str | None:
+    if explicit and os.path.basename(explicit) not in BROWSER_NAMES:
+        raise SystemExit(f"--chrome must point at Chrome, Chromium or Edge, not {os.path.basename(explicit)}")
     for candidate in ([explicit] if explicit else []) + list(CHROME_PATHS) + [shutil.which("chrome") or "", shutil.which("chromium") or ""]:
         if candidate and Path(candidate).is_file():
             return candidate
