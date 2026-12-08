@@ -51,6 +51,13 @@ class ApprovedTests(unittest.TestCase):
 class ToolTests(unittest.TestCase):
     """The tools still read and write files in an approved folder, and say so plainly when refused."""
 
+    def test_an_svg_outside_the_folders_is_refused(self) -> None:
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()):
+            code = recipe_flowchart.main(["recipe_flowchart", str(RECIPES), "--svg", os.path.join(OUTSIDE, "a.svg")])
+        self.assertEqual(code, 1)
+        self.assertIn("outside the folders", errors.getvalue())
+
     def test_the_daily_summary_refuses_without_a_crash(self) -> None:
         errors = io.StringIO()
         with contextlib.redirect_stderr(errors):

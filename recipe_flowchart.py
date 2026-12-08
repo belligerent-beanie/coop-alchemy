@@ -269,6 +269,7 @@ def main(argv: list[str]) -> int:
             if args.dot:
                 Path(approved(args.dot)).write_text(dot, encoding="utf-8")
             if args.svg:
+                svg = approved(args.svg)
                 program = shutil.which("dot")
                 if program is None:
                     print("Graphviz is not installed, so the SVG can't be made. Install it from graphviz.org "
@@ -276,7 +277,7 @@ def main(argv: list[str]) -> int:
                           file=sys.stderr)
                     Path(approved(args.output)).write_text(chart, encoding="utf-8")
                     return 1
-                done = subprocess.run([program, "-Tsvg", "-o", args.svg], input=dot, text=True,
+                done = subprocess.run([program, "-Tsvg", "-o", svg], input=dot, text=True,
                                       encoding="utf-8", capture_output=True)
                 if done.returncode != 0:
                     print(f"Graphviz failed: {done.stderr.strip()[:500]}", file=sys.stderr)
