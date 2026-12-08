@@ -128,13 +128,13 @@ class DailyRun:
     """Marks a game as one player's attempt at the daily challenge (see daily.py).
 
     A plain private puzzle from the starting elements. The score is how many elements were unlocked on the way to the
-    target; `on_finish(username, score)` records it and returns the account's best streak.
+    target; `on_finish(username, score)` records it. The prize achievements do not count daily wins.
     """
     date: str
     tier: str
     target: str                    # element id
     reference: int | None          # elements a good route unlocks
-    on_finish: Callable[[str, int], int] | None = None
+    on_finish: Callable[[str, int], object] | None = None
 
 
 @dataclass(frozen=True)
@@ -623,14 +623,11 @@ class GameState:
                           {"daily_streak": best})
         if self.daily is not None and self._score is None and self.daily.target in new:
             self._score = len(self._discovered) - len(self.book.starters)
-            streak = 0
             if self.daily.on_finish is not None:
                 try:
-                    streak = self.daily.on_finish(player.name, self._score)
+                    self.daily.on_finish(player.name, self._score)
                 except Exception as exc:  # a score that cannot be stored must not break the game
                     print(f"warning: could not record the daily score: {exc}", file=sys.stderr)
-            self._account(player.name, {"daily_done": 1, **({"daily_hard": 1} if self.daily.tier == "hard" else {})},
-                          {"daily_streak": streak})
         if self.race is not None and new:
             count = len(self._discovered)
             reached = (self.race.target in self._discovered) if self.race.goal == "target" \

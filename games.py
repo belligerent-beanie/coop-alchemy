@@ -296,11 +296,7 @@ class GameRegistry:
         return [(a, b) for a, b, _ in steps]
 
     def _daily_run(self, date: str, tier: str, target: str, reference: int | None) -> DailyRun:
-        def finish(name: str, score: int) -> int:
-            self.daily.submit(date, tier, name, score)
-            return self.daily.streak(name)["best"]
-
-        return DailyRun(date, tier, target, reference, finish)
+        return DailyRun(date, tier, target, reference, lambda name, score: self.daily.submit(date, tier, name, score))
 
     def _attempts(self, username: str) -> list[GameState]:
         """This account's daily challenge attempts that are still running (call with the lock held)."""

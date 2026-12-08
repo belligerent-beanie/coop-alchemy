@@ -233,6 +233,10 @@ class ChallengeGameTests(unittest.TestCase):
         self.assertEqual(self.store.best(DAY, "medium", "Ann"), 2)
         self.assertIsNone(self.store.best(DAY, "easy", "Ann"))         # it counted for its own tier only
 
+    def test_a_daily_win_does_not_count_as_a_prize(self) -> None:
+        self.finish_medium(self.game, self.ann)
+        self.assertNotIn("daily_done", self.registry.profiles.counters("Ann"))
+
     def test_detours_cost_points(self) -> None:
         self.make(self.game, self.ann, "water", "earth")     # mud: not on the route
         self.finish_medium(self.game, self.ann)

@@ -242,7 +242,7 @@ def log_safe(value: object, limit: int = 40) -> str:
 
     Without this a username containing a line break could write a line of its own, such as a forged "login ok".
     """
-    return re.sub(r"[^\x20-\x7e]", "?", str(value))[:limit]
+    return re.sub(r"[^\x20-\x7e]", "?", str(value)).replace("\r", "?").replace("\n", "?")[:limit]
 
 
 def cursor_pid(message: str) -> str | None:
@@ -1041,7 +1041,7 @@ class Handler(BaseHTTPRequestHandler):
             raise GameError(429, "you have sent several reports already: the administrators will look at them")
         if self.server.reports.add(maker, reason, note, f"challenge {code}", user):
             self.server.bump("reports")
-            log.info("report: %s about a built challenge (%s)", reason, "with a note" if note else "no note")
+            log.info("report: %s about a built challenge (%s)", log_safe(reason), "with a note" if note else "no note")
 
     def _report_player(self, slug: str, body: dict[str, Any]) -> None:
         """A player tells the administrators about another player in the same game. Nothing records who sent it."""
