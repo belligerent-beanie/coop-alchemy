@@ -115,6 +115,7 @@ header {
 #key li { display: flex; align-items: center; gap: 6px; }
 #key .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
 #key .you { color: var(--muted); }
+#key .level { color: var(--muted); font-size: 0.75rem; border: 1px solid currentColor; border-radius: 6px; padding: 0 4px; }
 #key .report { padding: 0 5px; border: 0; background: none; color: var(--muted); font-size: 0.8rem; line-height: 1; opacity: 0.6; }
 #key .report:hover { opacity: 1; color: #d33; }
 /* a finger needs a bigger target; the negative margin keeps the player row from growing taller */
@@ -795,7 +796,7 @@ body.admin { overflow: auto; }
 .collection-category:first-child h3 { margin-top: 0; }
 .collection-category h3 .muted { font-weight: 400; font-size: 0.85rem; }
 .collection-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 6px; align-content: start; grid-auto-rows: 2.4rem; }
-.collection-tile { box-sizing: border-box; display: flex; align-items: center; justify-content: center; line-height: 1.2; border: 1px solid var(--line); background: var(--tile); color: inherit; font: inherit; font-size: 0.9rem; border-radius: 8px; padding: 8px 6px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collection-tile { box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); background: var(--tile); color: inherit; font: inherit; line-height: 1.2; font-size: 0.9rem; border-radius: 8px; padding: 8px 6px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.collection-tile { cursor: pointer; }
 button.collection-tile:hover { border-color: var(--accent); }
 .collection-tile.locked { background: none; border-style: dashed; opacity: 0.45; font-size: 1.1rem; }
@@ -804,11 +805,10 @@ button.collection-tile:hover { border-color: var(--accent); }
 /* ---- daily challenge ---- */
 
 .daily-target { font-size: 1.15rem; }
-.daily-board-title { margin: 12px 0 4px; font-size: 0.95rem; }
-.daily-board { margin: 0; padding-left: 1.4rem; line-height: 1.7; }
-.daily-board .me { font-weight: 600; }
 .challenge-bar { padding: 6px 14px; background: var(--accent); color: #fff; font-size: 0.95rem; }
 .challenge-bar .muted, #challenge .muted, #race .muted { color: #fff; opacity: 0.9; }   /* the id selectors beat a grey .muted set elsewhere, which was nearly invisible on the orange bar */
+.daily-board { margin: 0; padding-left: 1.4rem; line-height: 1.7; }   /* the race pages' list */
+.daily-board .me { font-weight: 600; }
 #challenge-done { max-width: 26rem; }
 
 /* ---- daily challenge, tiers ---- */
@@ -817,8 +817,15 @@ button.collection-tile:hover { border-color: var(--accent); }
 .tier { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--tile); }
 .tier-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .tier-target { font-size: 1.05rem; }
+.mood { display: inline-flex; align-items: center; gap: 4px; font-size: 0.85rem; font-weight: 600; }
+.mood svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.mood-green { color: #2e9e44; }
+.mood-yellow { color: #b08900; }
+.mood-orange { color: #e0701a; }
+.mood-red { color: #d33a3a; }
+.challenge-bar .mood { color: #fff; vertical-align: middle; }
 .tier p { margin: 4px 0; }
-.tier-board summary, #daily-history summary, .hist-route summary { cursor: pointer; color: var(--muted); }
+.tier-board summary, #prize-history summary, .hist-route summary { cursor: pointer; color: var(--muted); }
 .route h4 { margin: 8px 0 2px; font-size: 0.9rem; }
 .route ol, .hist-route ol { margin: 2px 0 0; padding-left: 1.4rem; line-height: 1.6; }
 .daily-sub { margin: 16px 0 4px; font-size: 0.95rem; }
@@ -829,7 +836,14 @@ button.collection-tile:hover { border-color: var(--accent); }
 .hist-route { margin-left: 1rem; }
 
 /* ---- races ---- */
+#builder fieldset { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+#builder label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+#builder input[type="number"] { width: 7em; }
+.pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.pick-row select { min-width: 0; max-width: 100%; }
 .race-bar { background: #2d6a4f; }
+.offline-bar { padding: 8px 14px; background: #b3261e; color: #fff; font-weight: 600; }
+.paused #workspace, .paused #items { pointer-events: none; opacity: 0.55; }
 .race-bar .link { color: inherit; margin-left: 10px; text-decoration: underline; }
 .race-count { font-size: 4rem; font-weight: 700; text-align: center; margin: 12px 0; }
 

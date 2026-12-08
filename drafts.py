@@ -21,6 +21,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Callable
 
+import records
 from accounts import key_of
 from hints import find_element
 from recipes import RecipeBook, id_problem, pair_key
@@ -82,21 +83,35 @@ class DraftStore:
                 or not isinstance(data.get("proposals"), list):
             raise GameError(500, f"the drafts file ({self.path.name}) is not in the expected format")
         data.setdefault("seq", 0)
+        data["users"] = records.split(records.DraftUser, data["users"], "draft user")
+        proposals = records.split_list(records.Proposal, data["proposals"], "proposal")
+        data["proposals"], data["damaged_proposals"] = list(proposals), proposals.damaged
         return data
 
     def _save(self, data: dict[str, Any]) -> None:
         if self.path is None:
             return
+        for model, written in ((records.DraftUser, data["users"].values()), (records.Proposal, data["proposals"])):
+            for record in written:
+                why = records.problem(model, record)
+                if why is not None:   # a fault in this program
+                    records.warn("draft (about to be written)", model.__name__, why)
+                    raise GameError(500, "the draft could not be saved (see the server console)")
+        users = data["users"].everything() if isinstance(data["users"], records.Checked) else data["users"]
+        out = {**data, "users": users, "proposals": [*data["proposals"], *data.get("damaged_proposals", [])]}
+        out.pop("damaged_proposals", None)
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")  # NOSONAR (path is the operator-set --drafts-file option; the content written is JSON data, not a path)
             os.replace(tmp, self.path)
         except OSError as exc:
             raise GameError(500, "the draft could not be saved (see the server console)") from exc
 
     @staticmethod
     def _user(data: dict[str, Any], username: str) -> dict[str, Any]:
+        if key_of(username) in getattr(data["users"], "damaged", {}):
+            raise GameError(500, "your drafts record is damaged: ask the administrator")
         return data["users"].setdefault(key_of(username), {"name": username, "elements": {}, "recipes": [], "seq": 0})
 
     # ---- helpers -------------------------------------------------------
@@ -440,6 +455,11 @@ class DraftStore:
         with self._lock:
             data = self._load()
             user = data["users"].pop(key_of(username), None)
-            if user is not None:
+            damaged = getattr(data["users"], "damaged", {}).pop(key_of(username), None)
+            bad = data.get("damaged_proposals", [])
+            others = [p for p in bad if not (isinstance(p, dict) and key_of(str(p.get("user"))) == key_of(username))]
+            if len(others) != len(bad):
+                data["damaged_proposals"] = others
+            if user is not None or damaged is not None or len(others) != len(bad):
                 self._save(data)
             return len(user["recipes"]) if user else 0

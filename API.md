@@ -9,7 +9,8 @@ this file in the same commit (and add a line to the [change log](#change-log)).
 
 - **Format.** Request and response bodies are JSON objects. A POST body is required (send `{}` if there is nothing to say)
   and may be at most 4096 bytes. Positions are fractions (0 to 1) of the workspace size.
-- **Errors.** Every error is `{"error": "<message for a person>"}` with an HTTP status. Statuses used: `400` bad or missing
+- **Errors.** Every error is `{"error": "<message for a person>"}` with an HTTP status. A request refused because a value has
+  the wrong type also carries `"problems": [{"field", "problem"}]`. Field by field: [API_MODELS.md](API_MODELS.md). Statuses used: `400` bad or missing
   input, `401` not logged in (or a wrong password), `403` not allowed, `404` not found, `409` conflict (name taken, game full,
   limits), `429` too many attempts (see Limits), `500` the server could not save, `503` the human check is unavailable.
 - **Logging in.** `POST /register` or `POST /login` returns a session token, and also sets it as an `HttpOnly; SameSite=Lax` cookie
@@ -18,6 +19,10 @@ this file in the same commit (and add a line to the [change log](#change-log)).
   server restarts (a hot reload keeps them).
 - **Game requests.** Joining a game returns a *player token*. Every POST under `/g/<id>` except `/join` carries
   `{"player": "<token>"}` in the body. A player token is not a login: it works only for that game.
+- **Late actions.** A game request may carry `"sent"`: the server's time in milliseconds (from `snapshot` or `ping`, plus the
+  time passed since) when the page sent it. An action more than 10 s old by then is not carried out: `409`, or an empty `200`
+  for a cursor update. `/journal` is always answered. Without `sent` nothing changes. It stops a move that was stuck behind a
+  broken connection from happening long afterwards.
 - **Same origin.** A browser POST whose `Origin` header does not match the `Host` header is refused with `403`.
 - **Connections.** HTTP/1.1 keep-alive; an idle connection is closed after 30 seconds. Responses have `Cache-Control: no-store`
   (JSON) or `no-cache` (files) and carry a Content-Security-Policy, `X-Content-Type-Options`, `X-Frame-Options` and
@@ -35,7 +40,7 @@ this file in the same commit (and add a line to the [change log](#change-log)).
 
 | Endpoint | Auth | Description |
 |---|---|---|
-| `GET /` | none | Home page (alias: `/index.html`): games, daily challenge, races, saved games. |
+| `GET /` | none | Home page (alias: `/index.html`): games, the prize challenge, races, saved games. |
 | `GET /login` | none | Log in / create account page. |
 | `GET /verify` | none | Opens the emailed confirmation link (the token is in the URL fragment, never sent to the server). |
 | `GET /create` | none | Create Recipes page (its data call needs a session). |
@@ -69,34 +74,59 @@ this file in the same commit (and add a line to the [change log](#change-log)).
 | `POST /register` | none | `{"username", "password"}` plus, when the server asks for them (see `/auth-config`), `"invite"` (a single-use invite code), `"captcha"` (the Turnstile answer) and `"email"`. Returns `{"session", "username"}`, or `{"verify_email": true, "username"}` when the account must first confirm its email (no session yet). Errors: `400` invalid username, password or email; `400` also when the username contains a blocked word ("that username is not allowed", which never says which word); `403` invalid invite code; `409` name or email taken; `429`; `503` human check unavailable. |
 | `POST /login` | none | `{"username", "password"}` → `{"session", "username"}`, plus `"must_change_password": true` when an administrator gave the account a temporary password (the page then asks for a new one). Errors: `401` wrong username or password; `403` the email is not confirmed yet, or the account was disabled by an administrator (said only once the password is right); `429` too many attempts or locked. |
 | `POST /logout` | session | `{}` → `{}`. Ends that session. |
-| `GET /me` | session | `{"username", "admin", "designer", "must_change_password", "password_breached"}` (`designer` is true for accounts marked with `accounts_admin.py make-designer`: the pages then load the on-page UI picker) (the last is true when the password was found in a public data breach at login; see `--no-breach-check`). |
+| `GET /me` | session | `{"username", "admin", "designer", "must_change_password", "password_breached"}` (`designer` is true for accounts marked with `accounts_admin.py make-designer`: the Icon studio and previewed design patches are open to them) (the last is true when the password was found in a public data breach at login; see `--no-breach-check`). |
 | `POST /verify-email` | none | `{"token"}` → `{"username"}`: confirms the email address the link was sent to. `400` if the token is wrong, used or older than 24 hours. |
 | `POST /resend-verification` | none | `{"email"}` → `{"ok": true}`, always the same answer whether or not such an account exists. `404` ("email verification is not switched on") when the server does not use email verification. |
 | `POST /account/change-password` | session | `{"current", "new"}` → `{"session"}`. Checks the current password (`403` if it is wrong, never `401`, which only ever means "no valid login"; wrong ones count toward the lockout and the login limit), then sets the new one and ends every other login of the account; the returned session replaces the caller's. Also clears a temporary-password flag. `400` for a weak new password. |
-| `POST /account/delete` | session | `{"password"}` → `{"deleted": {"saves_deleted", "saves_kept_anonymised", "drafts", "daily_entries", "invite_codes", "reports", "solo", "profile", "icon_designs"}}`. Deletes the caller's account and what it left behind: drafts, daily scores, saved games nobody else played, and the name in shared saved games (replaced by "deleted player"). Cannot be undone. `403` if the password is wrong. |
+| `POST /account/delete` | session | `{"password"}` → `{"deleted": {"saves_deleted", "saves_kept_anonymised", "drafts", "prize_entries", "invite_codes", "reports", "solo", "profile", "icon_designs"}}`. Deletes the caller's account and what it left behind: drafts, daily scores, saved games nobody else played, and the name in shared saved games (replaced by "deleted player"). Cannot be undone. `403` if the password is wrong. |
 
 ## Games
 
 | Endpoint | Auth | Description |
 |---|---|---|
-| `GET /games` | session | `{"games": [...], "max_games"}`. A game has `"recent": true` if the caller left it within 30 minutes and it is still running; the caller's own daily attempt appears with `"private": true`. |
+| `GET /games` | session | `{"games": [...], "max_games"}`. A game has `"recent": true` if the caller left it within 30 minutes and it is still running; the caller's own prize run appears with `"private": true`. |
 | `POST /games` | session | `{"name"?}` → `{"id", "name", "url"}`. An empty or missing name becomes a random 6-character one. `400` if the name contains a blocked word. `409` when the maximum number of games is already running, or when this account already has a game running (`--max-games-per-account`, default 1: "you already have a game running ..."). `429` after 10 games an hour from one account. |
 | `POST /games/resume` | session | `{"id"}` → `{"id", "name", "url"}`: brings back a saved game (works even at the maximum, but counts toward the per-account limit). |
 | `GET /saved` | session | `{"games": [...]}`: saved games this account played in (kept 3 days). |
 
 ## Daily challenge
 
+| Request | Auth | Result |
+|---|---|---|
+| `GET /daily` | session | Today's three targets (easy, medium, hard) with your own best, attempts and streak. No boards. |
+| `GET /daily/history` | session | `{"days": [...]}`: the latest days with targets and your best; routes of days that are over. |
+| `POST /daily/start` | session | `{"tier", "fresh"?}` → `{"id", "url"}`: your attempt in that tier. The one in progress is free; a new one uses one of 3 attempts a day; `409` when none are left. |
+| `POST /daily/reveal` | session | `{"tier"}` → `{"tier", "route"}`: gives up the rest of today's attempts in that tier and shows a good route. |
+
+## Prize challenges
+
 | Endpoint | Auth | Description |
 |---|---|---|
-| `GET /solo` | session | `{"found", "total", "complete", "may_create", "achievements": [{"id", "icon", "title", "description", "earned_at"}]}`: the caller's solo-mode progress, whether Create Recipes is open to them (administrators and bot accounts always may), and every achievement (`earned_at` is a unix time, or null). |
+| `GET /solo` | session | `{"found", "total", "complete", "hints", "level", "almanac_size", "prizes", "may_create", "achievements": [{"id", "icon", "title", "description", "earned_at"}]}`: the caller's solo-mode progress, whether Create Recipes is open to them (administrators and bot accounts always may), and every achievement (`earned_at` is a unix time, or null). |
 | `GET /profile` | session | `{"username", "member_since", "solo": {"found", "total", "complete"}, "stats": {"shared_finds", "shared_games", "epic_finds", "daily_done", "best_streak", "races_done", "race_wins", "struck", "emotes"}, "achievements": {"earned", "total", "recent": [{"id", "icon", "title", "description", "earned_at"}]}}`: the caller's own numbers for the home page (`member_since` is a unix time, or null for an account from before it was recorded; `recent` is the latest three). Nothing new is stored for it. |
 | `GET /achievements` | session | `{"solo": [...], "multiplayer": [...], "challenges": [...]}`: every achievement for the caller, each `{"id", "icon", "title", "description", "earned_at"}` (`earned_at` is a unix time, or null). The solo ones are the same as in `GET /solo`; the others are earned in shared games, the daily challenge and races. |
 | `GET /emotes` | session | `{"emotes": [{"id", "label", "glyph"}]}`: what players can send with `POST /g/<id>/emote` (the list lives in `emotes.py`). |
 | `POST /solo/start` | session | `{}` → `{"id", "url"}`: the caller's private solo game (the one running, or a new one that carries on from what they found; saved after every discovery). |
-| `GET /daily` | session | Today's three challenges (easy, medium, hard) with the caller's results, streak and the weekly board (see `daily.py`). |
-| `GET /daily/history` | session | `{"days": [...]}`: the latest days with targets, the caller's best and the winner. |
-| `POST /daily/start` | session | `{"tier", "fresh"?}` → `{"id", "url"}`: the caller's attempt in that tier. The one in progress is free; a new one uses one of 3 attempts a day (always new with `"fresh": true`); `409` when none are left. |
-| `POST /daily/reveal` | session | `{"tier"}` → `{"tier", "route"}`: gives up the rest of today's attempts in that tier and shows the reference route. |
+| `GET /prize` | session | `{"available", "unlocked", "almanac_size", "needed", "streak": {"current", "best"}, "window", "closes_in"}`: the prize of this 12-hour window. Once unlocked also `"target"`, `"colour"` (`green`, `yellow`, `orange` or `red`: how hard it is for you; `null` if out of reach), `"won"` and `"running"` (your run's page). `available` is false when the server has no prize pool. |
+| `GET /prize/history` | session | `{"windows": [{"window", "target", "won", "route"}]}`: closed windows, newest first, with one way to make each prize from the starting elements. Empty while locked. |
+| `POST /prize/start` | session | `{}` → `{"id", "url"}`: your run at this window's prize, the one in progress or a new one starting from your Almanac without the target. `403` below 100 elements, `409` if the prize is out of reach, `404` if there is none. |
+
+## Built challenges
+
+Challenges players make ("Build your own"). All need a session; building and playing open at 100 elements in the Almanac. Nothing
+played in one reaches any Almanac.
+
+| Method and path | Auth | Body → reply |
+|---|---|---|
+| `GET /build` | none | The builder page. |
+| `GET /build/data` | session | `{"unlocked", "almanac_size", "needed", "elements": [{"id", "label", "emoji"}], "starters", "mine": [{"id", "url", "created", "summary"}], "max"}`: what the builder offers (only what you have found; nothing while locked) and the challenges you keep (10 at most). |
+| `POST /build/create` | session | `{"targets" (1 to 3) or "goal_count", "enable_solo_playbook" or "starting_elements", "custom_elements": [{"id": "custom:…", "label", "emoji"}], "custom_recipes": [{"a", "b", "result"}], "limits": {"combines", "seconds"}, "proof_route": [[a, b]], "allow_retry"}` → `{"id", "url", "summary"}`. `400` if it uses something you have not found or makes no sense, `403` locked, `409` if you keep 10 already or no way to solve it within the limit was found (add `proof_route`), `429` after 30 an hour. |
+| `POST /build/delete` | session | `{"id"}` → `{}`: removes your challenge and everyone's saved play of it, ending runs under way. |
+| `POST /build/shared` | session | `{"id"}` → `{}`: counts that you passed your challenge on (for an achievement). |
+| `GET /c/<id>` | none | A challenge's page, the address in its link. |
+| `GET /c/<id>/info` | session | `{"id", "creator", "yours", "is_completable", "reason" (`locked`, `out_of_reach`, `no_retry` or null), "colour", "almanac_size", "unlock_at", "allow_retry", "playbook", "targets", "goal_count", "limits", "combines", "failed", "won"}`: where you stand with it. Targets are empty while locked. `404` no such challenge, `429` over 30 a minute (shared with `play`). |
+| `POST /c/<id>/play` | session | `{}` → `{"id", "url"}`: your run, the one in progress, a saved one carried on, or a fresh try after running out. `403` locked, out of reach or no retry; `409` already solved. |
+| `POST /c/<id>/report` | session | `{"reason": "name", "behaviour" or "other", "note"}` → `{}`: a report about its maker that names the challenge. `400` your own, `429` too many. |
 
 ## Races
 
@@ -126,8 +156,8 @@ Every request below carries `{"player": "<token>"}` except `/join` (which needs 
 | `POST /g/<id>/tile/remove` | player token | `{"tile"}` → `{}`. |
 | `POST /g/<id>/tiles/clear` | player token | `{}` → `{"cleared"}`. |
 | `POST /g/<id>/combine` | player token | `{"b": target tile, "a": held tile or "element": element id, "x", "y"}` → `{"results", "new", "tiles", "removed"}`. |
-| `POST /g/<id>/hint` | player token | `{"kind": "can_make" \| "try" \| "find", "target"}` → a private hint. In a solo game hints come from an account-wide balance: every account starts with 3, there is no daily refill, and a finished daily challenge on a streak of 2+ days adds 1 (once per challenge). The answer also has `"hints_left"`; with none left the request gets `429`. A hint that found nothing is not charged. |
-| `POST /g/<id>/emote` | player token | `{"emote": id}` → `{}`: shows an emote from `GET /emotes` next to your name for everyone in the game. `400` for an unknown id, `429` faster than one a second, `403` in solo, daily and race games. |
+| `POST /g/<id>/hint` | player token | `{"kind": "can_make" \| "try" \| "find", "target"}` → a private hint. In a solo game hints come from an account-wide balance: every account starts with 3 and gets 1 more for each new Almanac level. The answer also has `"hints_left"`; with none left the request gets `429`. A hint that found nothing is not charged. |
+| `POST /g/<id>/emote` | player token | `{"emote": id}` → `{}`: shows an emote from `GET /emotes` next to your name for everyone in the game. `400` for an unknown id, `429` faster than one a second, `403` in solo, prize and race games. |
 | `POST /g/<id>/journal` | player token | `{}` → `{"elements": [...], "progress": {"found", "total", "locked", "categories": [{"name", "found", "total"}]}}`: every fully discovered element (with its `category` and a short `note`, empty when none is written; `notes.json`) with the recipes that make it and use it, and how many elements can be found in all, in total and per category (in the order of `categories.json`; elements not in the file are in "Other"). `locked` and the per-category totals are only counts (the elements still to find are never named); Time counts although no recipe makes it. |
 | `POST /g/<id>/genie` | player token | `{"element"}` → `{"results", "new", "tiles", "genie"}`. |
 | `POST /g/<id>/report` | player token | `{"target": pid, "reason": "name", "behaviour" or "other", "note"?}` → `{}`: tells the administrators about another player in the game (`target` is a `pid` from `players`). The note is at most 140 characters. **Nothing records who sent it.** The same reporter reporting the same player again within a day is ignored without an error. `404` if the player is not in the game, `400` for yourself or a bad reason, `429` after 5 reports an hour from one account. |
@@ -136,19 +166,23 @@ Every request below carries `{"player": "<token>"}` except `/join` (which needs 
 ### Events
 
 `GET /g/<id>/events?ticket=...` is a `text/event-stream` (`event: <name>` and `data: <json>` lines). The first event is always
-`snapshot`; `: keepalive` comments follow every 3 seconds of silence; after `ended` the server closes the stream. Events caused
+`snapshot`; a `ping` follows every 3 seconds, busy or quiet, so a page that hears nothing for about 9 seconds can treat the
+connection as gone and open a new one; if its new `snapshot` shows a tile in the player's own hand, it should drop it, so
+others can move it. After `ended` the server closes the stream. Events caused
 by a player are not sent back to that player (except the snapshot). The server waits 30 ms after a `cursor` event and sends
 what is queued together, keeping only each player's newest `cursor` event (hiding is a `cursor` event with null `x` and `y`).
 A ticket works once, so after a dropped connection a page asks for a fresh ticket and reconnects (it gets a new `snapshot`).
 
 | Event | Payload |
 |---|---|
-| `snapshot` | `{"challenge", "race", "you": pid, "game": {"id", "name", "creator", "solo", "hints_left"}, "genie", "total", "elements": [...], "players": [...], "tiles": [...]}` (`hints_left` is a number in a solo game and null elsewhere; each element has `"rarity"`). |
-| `players` | `{"players": [{"pid", "name", "color"}]}`: who is connected now. |
+| `ping` | `{"now"}`: the heartbeat, with the server's time in milliseconds. |
+| `snapshot` | `{"challenge", "puzzle", "race", "you": pid, "now", "game": {"id", "name", "creator", "solo", "hints_left"}, "genie", "total", "elements": [...], "players": [...], "tiles": [...]}` (`hints_left` is a number in a solo game and null elsewhere; each element has `"rarity"`). |
+| `players` | `{"players": [{"pid", "name", "color", "level"?}]}`: who is connected now; in shared games each person has their Almanac `level`. |
 | `discovered` | `{"id", "label", "emoji", "credit"?, "by", "rarity", "pid", "found", "total"}` (plus `"unlocked"` for Time, with `pid` null). `rarity` is `common`, `uncommon`, `rare` or `epic`: how far the element is from the starting elements compared with all the others. |
 | `visitor` | `{"name": "Mr Alchemy", "elements": [element with "by" and "rarity"], "found", "total", "before"}`: Mr Alchemy has visited and the elements are already unlocked for the room. Pages play a cutscene and reveal them one at a time; a player who joins during it simply gets them in the snapshot. Public games only, once per game. |
 | `emote` | `{"pid", "name", "emote"}`: someone sent an emote (an `id` from `GET /emotes`); everyone in the game gets it, the sender too. |
-| `achievement` | `{"id", "icon", "title", "description"}`: the player earned an achievement. Sent only to that player's own connections, in solo games, shared games, daily challenges and races. |
+| `almanac` | `{"elements": [...], "level"}`: what your combination in a shared game just added to your Almanac. Sent only to you. |
+| `achievement` | `{"id", "icon", "title", "description"}`: the player earned an achievement. Sent only to that player's own connections, in solo games, shared games, prize challenges and races. |
 | `genie` | `{"status", "used_by"}` |
 | `cursor` | `{"pid", "x", "y"}` (null `x`, `y`: hidden). |
 | `tile_added` | `{"tile": {"id", "element", "x", "y", "held_by"}}` |
@@ -158,8 +192,10 @@ A ticket works once, so after a dropped connection a page asks for a fresh ticke
 | `tile_removed` | `{"id"}` |
 | `tiles_cleared` | `{"pid", "name"}`: who sent the cat. |
 | `race_won` | `{"name"}` |
-| `challenge_done` | `{"score", "reference", "target"}` |
-| `ended` | `{"by", "saved", "awards": [{"id", "icon", "title", "player", "detail"}]}`: minor awards for a shared game (empty in solo, daily and race games). |
+| `daily_done` | `{"score", "reference", "target"}`: you made the daily target. |
+| `challenge_done` | `{"target", "streak"}`: you made the prize. `streak` is your best run of days with a win. |
+| `puzzle` | In a built challenge, after every try: `{"code", "creator", "targets", "goal_count", "combines", "max_combines", "seconds_left", "started", "won", "failed"}` (also in `snapshot.puzzle`, `null` elsewhere). |
+| `ended` | `{"by", "saved", "awards": [{"id", "icon", "title", "player", "detail"}]}`: minor awards for a shared game (empty in solo, prize and race games). |
 
 ## Creating recipes and reviewing them
 
@@ -209,9 +245,11 @@ and names, never password hashes, email addresses, login tokens or client addres
 |---|---|---|
 | `GET /ops/status` | session + admin | `{"uptime_seconds", "accounts": {"total", "pending", "disabled", "admins"}, "sessions", "games": {"running", "max", "private", "players"}, "since_start": {"logins", "login_failures", "registrations", "throttled", "accounts_deleted", "server_errors", "reports"}, "load": {"samples", "hours", "now": {"players", "rooms", "cpu"}, "peak": {"players", "rooms", "cpu", "..._at"}, "watch": [{"id", "label", "now", "peak", "limit", "hit"}]}, "reports": {"open"}, "signup": {"invite_required", "email_required", "human_check", "behind_proxy"}}`. `load` is sampled every 30 seconds and covers up to 24 hours (`cpu` is the percent of one core); `since_start` also counts `lobby_full` (a game could not be started because the lobby was full). Counters and samples are in memory and reset when the server restarts. |
 | `GET /ops/accounts` | session + admin | `{"accounts": [{"name", "admin", "bot", "pending", "disabled", "created"}]}`, by name. |
-| `GET /ops/games` | session + admin | `{"games": [{"id", "name", "players", "max_players", "found", "total", "genie", "kind", "private"}], "max_games"}`; `kind` is `game`, `daily` or `race`. |
+| `GET /ops/games` | session + admin | `{"games": [{"id", "name", "players", "max_players", "found", "total", "genie", "kind", "private"}], "max_games"}`; `kind` is `game`, `prize` or `race`. |
 | `GET /ops/reports` | session + admin | `{"reports": [{"id", "user", "reason", "note", "game", "count", "first", "at"}]}`, most reported first. Reports are merged per player and reason; there is no reporter in them. They are deleted after 14 days. |
 | `POST /ops/reports/dismiss` | session + admin | `{"id"}` → `{"dismissed": true or false}`. |
+| `GET /ops/challenges` | session + admin | `{"challenges": [{"id", "creator", "created", "names", "players"}]}`: every built challenge, newest first, with the names invented in it. |
+| `POST /ops/challenges/delete` | session + admin | `{"id"}` → `{}`: removes one, with everyone's saved play of it. |
 | `GET /ops/invites` | session + admin | `{"enabled", "codes": [{"id", "note", "created", "used_by", "used_at"}]}`. Codes are stored hashed, so they cannot be shown again. |
 | `POST /ops/invites/create` | session + admin | `{"count"?, "note"?}` → `{"codes": [...]}`, shown only now. `409` if invite codes are not switched on (`--require-invite`). |
 | `POST /ops/invites/revoke` | session + admin | `{"id"}` → `{"revoked": n}`: deletes an unused code. |
@@ -233,6 +271,8 @@ checks that every option the server accepts appears in the README.
 
 ## Change log
 
+- **2026-12 (daily challenge kept)**: `/daily`, `/daily/history`, `/daily/start` and `/daily/reveal` are back next to the prize challenge, without boards, winners or hint rewards. `daily` in the `snapshot`, the `daily_done` event, and `daily_entries` after deleting an account.
+
 Newest first. Add a line whenever an endpoint, event, status code or option is added, changed or removed.
 
 - **2026-11 (guides)**: `GET /guides`; `?guide=<name>` on the pages that hold a guide.
@@ -246,7 +286,16 @@ Newest first. Add a line whenever an endpoint, event, status code or option is a
 - **2026-11 (categories)**: `POST /g/<id>/journal` entries have `category` and `progress` has `categories`; `categories.json` sorts every element into a category.
 - **2026-11 (hosting)**: `POST /ops/bots/host`; the `companions` entries of `GET /ops/games` have `hosting`; option `--bots-host`.
 - **2026-11 (profile)**: `GET /profile`.
-- **2026-11 (achievements)**: `GET /achievements`; the `achievement` event now also reaches players in shared games, daily challenges and races (to the one who earned it); option `--profile-file`; `profile` in the account-deletion summary.
+- **2026-11 (achievements)**: `GET /achievements`; the `achievement` event now also reaches players in shared games, prize challenges and races (to the one who earned it); option `--profile-file`; `profile` in the account-deletion summary.
+- **2026-11 (combination feats)**: a new solo achievement, `moonlight`, earned by combining two particular elements (`achievements.FEATS`) whatever the result; it appears in `GET /solo` and `GET /achievements` like any other, and a saved solo game keeps the feats it has made (`feats`).
+- **2026-11 (lost connections)**: `ping` event and `now` in the `snapshot`; optional `sent` on game requests (`409` when over 10 s old). The `: keepalive` comment is gone.
+- **2026-11 (build your own)**: `GET /build`, `GET /build/data`, `POST /build/create`, `POST /build/delete`, `POST /build/shared`, `GET /c/<id>`, `GET /c/<id>/info`, `POST /c/<id>/play`, `POST /c/<id>/report`, `GET /ops/challenges`, `POST /ops/challenges/delete`; `puzzle` in the `snapshot` and a `puzzle` event; `challenges` in the account-deletion summary; option `--challenges-file`.
+- **2026-11 (prize challenges)**: the daily challenge is replaced. `GET /prize`, `GET /prize/history`, `POST /prize/start` replace the `/daily` endpoints; one solo prize per 12-hour window, played from your Almanac, locked below 100 elements; no scores, boards or attempts. `challenge` in the `snapshot` and the `challenge_done` event changed. Shared games open at 25 elements (`multiplayer.earned` is now the Almanac size). Streaks no longer pay hints. `prize_entries` replaces `daily_entries` after deleting an account. Options `--prizes-file`; `--multiplayer-unlock` is now an Almanac size.
+- **2026-11 (Almanac)**: shared-game combinations whose ingredients you already have join your Almanac (`almanac` event); `level` in `players`; `level`, `almanac_size` and `prizes` on `GET /solo`; one hint for each new level.
+- **2026-11 (prize pool)**: option `--pool-file`.
+- **2026-11 (checked requests)**: a `POST` value of the wrong type is refused with `400`, a sentence for the player in `error` and the field names in `problems`; extra fields are ignored. Every field is listed in [API_MODELS.md](API_MODELS.md).
+- **2026-11 (checked records)**: stored records are checked against `records.py`. A damaged one is left untouched and affects only its owner: `POST /login` answers `403` for a damaged account, and Solo or draft requests answer `500` for a damaged record of their own.
+- **2026-11 (picker removed)**: pages no longer load a UI picker for designers (it is now the separate SiteCleaner extension); `designer` on `GET /me` and `POST /patches/set` are unchanged.
 - **2026-11 (designer role)**: `designer` on `GET /me`; `accounts_admin.py make-designer` and `remove-designer`.
 - **2026-11 (load)**: `load` in the `GET /ops/status` response, and the `lobby_full` counter in `since_start`.
 - **2026-11 (companions)**: `POST /ops/bots/add` and `POST /ops/bots/remove`; `companions` and `companions_on` in the `GET /ops/games` response; `POST /register` answers `409` for the cast's names too; options `--bots`, `--bots-max`. Companions appear in `players` and the `snapshot` exactly like people (the same `pid`, `name`, `color`).

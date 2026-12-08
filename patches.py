@@ -19,7 +19,7 @@ Each patch is in one of three states, kept in patches_state.json (data, not code
 
 The server serves the patches that apply to the caller at /patches.css (linked from every page's <head>, so they apply
 before the page is drawn) and /patches/text (applied by look.js). Administrators switch them on the operations page,
-designers in the UI picker's "Patches" panel, and anyone with access to the server with:
+and anyone with access to the server with:
 
     python3 patches.py list
     python3 patches.py on|preview|off <name>
