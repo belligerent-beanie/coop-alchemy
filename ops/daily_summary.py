@@ -75,7 +75,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live-dir", default=str(backup_tools.default_live_dir()))
     parser.add_argument("--date", default=time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)))
     args = parser.parse_args(argv)
-    live = Path(approved(args.live_dir))
+    try:
+        live = Path(approved(args.live_dir))
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     logs = sorted((live / "data").glob("live.log*"))
     text = render(args.date, summarise(logs, args.date), bool(logs))
     (live / "summaries").mkdir(parents=True, exist_ok=True)

@@ -939,7 +939,12 @@ def main() -> int:
     if chrome is None:
         print("No Chrome or Edge found: install one, or pass --chrome PATH", file=sys.stderr)
         return 2
-    return run(Path(args.out), chrome)
+    try:
+        out = Path(approved(args.out))
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return run(out, chrome)
 
 
 if __name__ == "__main__":

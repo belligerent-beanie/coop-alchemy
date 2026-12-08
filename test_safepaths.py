@@ -13,7 +13,7 @@ import image_check
 import recipe_flowchart
 import recipe_report
 import validate_recipes
-from ops import backup
+from ops import backup, daily_summary
 from safepaths import OutsideFolders, approved
 from test_coop import RECIPES
 
@@ -49,7 +49,13 @@ class ApprovedTests(unittest.TestCase):
 
 
 class ToolTests(unittest.TestCase):
-    """The recipe tools still read and write files in an approved folder."""
+    """The tools still read and write files in an approved folder, and say so plainly when refused."""
+
+    def test_the_daily_summary_refuses_without_a_crash(self) -> None:
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(daily_summary.main(["--live-dir", OUTSIDE]), 2)
+        self.assertIn("outside the folders", errors.getvalue())
 
     def test_the_recipe_tools_run(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
