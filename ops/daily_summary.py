@@ -11,6 +11,7 @@ import argparse
 import re
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,10 +71,18 @@ def render(day: str, counts: dict[str, int], found_logs: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
+def calendar_day(text: str) -> str:
+    """A date as YYYY-MM-DD and nothing else: it becomes part of a file name, so "../x" must not get through."""
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        raise argparse.ArgumentTypeError("a date looks like 2026-11-05") from None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Summarise a day of the live server's log")
     parser.add_argument("--live-dir", default=str(backup_tools.default_live_dir()))
-    parser.add_argument("--date", default=time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)))
+    parser.add_argument("--date", type=calendar_day, default=time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)))
     args = parser.parse_args(argv)
     try:
         live = Path(approved(args.live_dir))
