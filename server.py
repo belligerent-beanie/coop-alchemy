@@ -1068,7 +1068,7 @@ class Handler(BaseHTTPRequestHandler):
             raise GameError(429, "you have sent several reports already: the administrators will look at them")
         if self.server.reports.add(target, reason, note, game.name, reporter.name):
             self.server.bump("reports")
-            log.info("report: %s about a player (%s)", reason, "with a note" if note else "no note")  # no names in the log
+            log.info("report: %s about a player (%s)", log_safe(reason), "with a note" if note else "no note")  # no names in the log
 
     def _check_account(self, game: GameState, player: Any) -> None:
         """A player whose account was disabled or deleted after they joined is taken out of the game and refused (403).
@@ -1130,7 +1130,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.login_throttle.allow(bucket):
                 raise GameError(429, "too many attempts from this address; try again in a minute")
             username = accounts.verify_email(body.get("token"))
-            log.info("email verified for user %s", username)
+            log.info("email verified for user %s", log_safe(username))
             self._json(200, {"username": username})
             return
         if path in ("/register", "/login"):
@@ -1199,7 +1199,7 @@ class Handler(BaseHTTPRequestHandler):
                 count, note = body.get("count", 1), body.get("note", "")
                 if not isinstance(count, int) or isinstance(count, bool) or not isinstance(note, str):
                     raise GameError(400, "count must be a whole number and note must be text")
-                log.info("admin %s made %s invite code(s)", admin, count)
+                log.info("admin %s made %s invite code(s)", log_safe(admin), log_safe(count))
                 return {"codes": server.invites.create(count, note)}
             handle = body.get("id")
             if not isinstance(handle, str):
