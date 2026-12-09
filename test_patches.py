@@ -45,6 +45,15 @@ class PatchStoreTests(unittest.TestCase):
         self.assertEqual(self.store.title("cards"), "Rounder cards on the home page")
         self.assertEqual(self.store.css(include_preview=True), "")
 
+    def test_a_missing_or_empty_first_comment_gives_the_file_name_as_the_title(self) -> None:
+        folder = Path(self.tmp.name) / "patches"
+        (folder / "bare.css").write_text("h1 { color: red; }\n")
+        (folder / "empty.css").write_text("/*   */\nh1 { color: red; }\n")   # this used to raise IndexError
+        (folder / "padded.css").write_text("/*\n   Padded title\n   second line */\nh1 { color: red; }\n")
+        self.assertEqual(self.store.title("bare"), "bare")
+        self.assertEqual(self.store.title("empty"), "empty")
+        self.assertEqual(self.store.title("padded"), "Padded title")
+
     def test_on_is_for_everyone_and_preview_only_for_those_who_see_previews(self) -> None:
         self.store.set_state("cards", "on")
         self.store.set_state("title", "preview")

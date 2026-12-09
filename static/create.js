@@ -177,7 +177,7 @@ function place(tile, x, y) {
 }
 
 function position(tile) {
-  return { x: parseFloat(tile.node.style.left) || 0, y: parseFloat(tile.node.style.top) || 0 };
+  return { x: Number.parseFloat(tile.node.style.left) || 0, y: Number.parseFloat(tile.node.style.top) || 0 };
 }
 
 function removeTile(tile) {

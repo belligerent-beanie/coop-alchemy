@@ -246,6 +246,16 @@ def log_safe(value: object, limit: int = 40) -> str:
     return re.sub(r"[^\x20-\x7e]", "?", str(value)).replace("\r", "?").replace("\n", "?")[:limit]
 
 
+def looks_like_email(text: str) -> bool:
+    """name@host.tld: exactly one "@", a dot inside the host, no spaces and none of < > " '. (By hand: a regex here can run slowly.)"""
+    name, at, host = text.partition("@")
+    if not at or not name or "@" in host:
+        return False
+    if any(c.isspace() or c in "<>\"'" for c in name + host):
+        return False
+    return "." in host[1:-1]
+
+
 def cursor_pid(message: str) -> str | None:
     """The player a cursor event is about, or None if `message` is any other kind of event."""
     if not message.startswith("event: cursor\n"):
@@ -1616,7 +1626,7 @@ class Handler(BaseHTTPRequestHandler):
         if not contact:
             return "ask the person who gave you the address of this game."
         shown = html.escape(contact)
-        if re.fullmatch(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+", contact):
+        if looks_like_email(contact):
             return f'<a href="mailto:{shown}">{shown}</a>.'
         if re.fullmatch(r"https?://[^\s<>\"']+", contact):
             return f'<a href="{shown}" rel="noopener">{shown}</a>.'
