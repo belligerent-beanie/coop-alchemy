@@ -24,10 +24,26 @@ sys.path.insert(0, str(ROOT))
 from bench_cursor import server_command, wait_up  # noqa: E402  (shared helper for launching a scratch server)
 
 
+def port_number(text: str) -> int:
+    """A TCP port: a whole number from 1 to 65535."""
+    number = int(text)
+    if not 1 <= number <= 65535:
+        raise argparse.ArgumentTypeError("a port is a number from 1 to 65535")
+    return number
+
+
+def achievement_count(text: str) -> int:
+    """How many achievements unlock Multiplayer: a whole number from 0 to 1000."""
+    number = int(text)
+    if not 0 <= number <= 1000:
+        raise argparse.ArgumentTypeError("choose a number from 0 to 1000")
+    return number
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--unlock", type=int, default=10, help="achievements needed for Multiplayer (default 10; 0 opens it)")
+    parser.add_argument("--port", type=port_number, default=8765)
+    parser.add_argument("--unlock", type=achievement_count, default=10, help="achievements needed for Multiplayer (default 10; 0 opens it)")
     parser.add_argument("--streak", metavar="NAME=DAYS", help="pretend NAME finished a daily challenge on each of the DAYS days before today")
     args = parser.parse_args()
     folder = Path(tempfile.mkdtemp(prefix="alchemy-preview-"))
