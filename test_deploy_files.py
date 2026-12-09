@@ -75,7 +75,17 @@ def image_contents(destination: Path) -> None:
             else:
                 shutil.copy2(entry, target / entry.name)
 
-    copy(ROOT, destination, "")
+    # what the Dockerfile copies, by its own COPY lines (requirements.txt first, on its own for layer caching)
+    for sources_text, folder in re.findall(r"^COPY\s+(?:--\S+\s+)*(.+?)\s+/app/?(\S*)\s*$", DOCKERFILE, re.M):
+        for source in sources_text.split():
+            for entry in sorted(ROOT.glob(source)):
+                relative = entry.relative_to(ROOT).as_posix()
+                if ignored(relative):
+                    continue
+                if entry.is_dir():
+                    copy(entry, destination / folder, relative + "/")
+                else:
+                    shutil.copy2(entry, destination / entry.name)
 
 
 class ContainerFileTests(unittest.TestCase):
