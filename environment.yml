@@ -6,4 +6,4 @@ channels:
   - conda-forge
 dependencies:
   - python=3.13
-  - pydantic=2.12.4   # keep in step with requirements.txt
+  - pydantic=2.14.4   # keep in step with requirements.txt
