@@ -54,7 +54,7 @@ const hex2 = (n) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, "0");
 function withAlpha(hex, percent) { return hex + hex2((percent / 100) * 255); }
 function splitColour(colour) {   // "#rrggbbaa" -> ["#rrggbb", percent]
   if (!colour) return [null, 100];
-  return [colour.slice(0, 7), colour.length === 9 ? Math.round((parseInt(colour.slice(7), 16) / 255) * 100) : 100];
+  return [colour.slice(0, 7), colour.length === 9 ? Math.round((Number.parseInt(colour.slice(7), 16) / 255) * 100) : 100];
 }
 const fillColour = () => (fillNone ? null : withAlpha($("ic-fill").value, +$("ic-fill-alpha").value));
 const strokeColour = () => withAlpha($("ic-stroke").value, +$("ic-stroke-alpha").value);
@@ -866,7 +866,7 @@ function floodFill(layer, x, y) {
   const at = (px, py) => (py * SIZE + px) * 4;
   const target = d.slice(at(x, y), at(x, y) + 4);
   const [hex, alpha] = splitColour(fillColour() || HOUSE_NAVY);
-  const fill = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16), Math.round((alpha / 100) * 255)];
+  const fill = [Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16), Math.round((alpha / 100) * 255)];
   if (fill.every((v, i) => v === target[i])) return;
   const same = (i) => d[i] === target[0] && d[i + 1] === target[1] && d[i + 2] === target[2] && d[i + 3] === target[3];
   const stack = [[x, y]];

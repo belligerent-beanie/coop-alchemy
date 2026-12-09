@@ -118,8 +118,9 @@ class PatchStore:
             os.replace(tmp, self.state_file)   # all or nothing: a crash never leaves half a file
 
     def title(self, name: str) -> str:
-        m = re.match(r"\s*/\*\s*(.*?)\s*\*/", self._css_of(name), re.S)
-        return m.group(1).splitlines()[0].strip() if m else name
+        m = re.match(r"\s*/\*(.*?)\*/", self._css_of(name), re.S)   # trimmed below: \s* around a lazy group can run slowly
+        text = m.group(1).strip() if m else ""
+        return text.splitlines()[0].strip() if text else name
 
     def listing(self) -> list[dict[str, Any]]:
         states = self._states()

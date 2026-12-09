@@ -14,7 +14,19 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DIMS = 96
-_PAIR = re.compile(r"^(\d+)\. (.+) \+ (.+)$", re.M)
+
+
+def pairs(text: str) -> list[tuple[str, str, str]]:
+    """The numbered lines "3. a + b" of a prompt as (number, a, b). Split by hand: a regex with two greedy parts can run slowly."""
+    found = []
+    for line in text.splitlines():
+        number, dot, rest = line.partition(". ")
+        if not (dot and number.isascii() and number.isdigit()):
+            continue
+        first, plus, second = rest.rpartition(" + ")
+        if plus and first and second:
+            found.append((number, first, second))
+    return found
 
 
 def fake_embedding(text: str) -> list[float]:
@@ -55,7 +67,7 @@ def fake_judge_answer(prompt: str) -> str:
     if goal == "flibbertigibbet":  # a judge that never answers in JSON
         return "I am sorry, I cannot do that."
     rows = []
-    for n, a, b in _PAIR.findall(prompt.split("Pairs:", 1)[-1]):  # not the instructions above the list
+    for n, a, b in pairs(prompt.split("Pairs:", 1)[-1]):  # not the instructions above the list
         pair = {a, b}
         rating, reads_as, others = 3, f"{a} {b}", []
         if goal == "croissant":
@@ -93,7 +105,7 @@ def fake_answer(prompt: str) -> str:
     if _GOAL.search(prompt):
         return fake_goal_answer(prompt)
     rows = []
-    for n, a, b in _PAIR.findall(prompt):
+    for n, a, b in pairs(prompt):
         n = int(n)
         result = None if n % 5 == 0 else (a.split()[0][:4] + b.split()[-1][-4:]).lower()
         rows.append({"n": n, "result": result})
