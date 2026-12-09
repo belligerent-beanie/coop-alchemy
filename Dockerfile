@@ -16,7 +16,10 @@ RUN useradd --create-home --uid 10001 alchemy && mkdir /data && chown alchemy /d
 # first, on its own, so a code change does not install them again
 COPY requirements.txt /app/
 RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
-COPY --chown=alchemy . /app
+# Only what the game needs, by name (.dockerignore still keeps the private recipe book, data and tests out).
+COPY --chown=alchemy *.py *.json *.txt /app/
+COPY --chown=alchemy ops /app/ops
+COPY --chown=alchemy static /app/static
 USER alchemy
 
 VOLUME /data
