@@ -125,7 +125,7 @@ const Auth = {
   toLogin() {
     location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search));
   },
-  /** fetch() with the session attached; a 401 sends the person to log in again. */
+  /** fetch() with the session attached; a 401 (or /me's 403 for a disabled account) sends the person to log in again. */
   async fetch(path, body) {
     const options = { headers: this.headers() };
     if (body !== undefined) {
@@ -134,7 +134,7 @@ const Auth = {
       options.body = JSON.stringify(body);
     }
     const res = await fetch(path, options);
-    if (res.status === 401) {
+    if (res.status === 401 || (res.status === 403 && path === "/me")) {
       this.clear();
       this.toLogin();
       throw new Error("Please log in.");

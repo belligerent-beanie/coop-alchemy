@@ -486,6 +486,21 @@ class CookieSessionTests(unittest.TestCase):
         status, body, _ = self.raw("GET", "/me", headers=header)   # the old session never reaches the new account
         self.assertEqual((status, body["reason"]), (401, "not_logged_in"))
 
+    def test_a_disabled_account_is_told_apart_and_its_old_sessions_stay_dead(self) -> None:
+        token, _ = self.login("banneduser")
+        cookie = {"Cookie": f"alchemy_session={token}"}
+        self.server.accounts.set_disabled("banneduser", True)
+        status, _, cookies = self.raw("GET", "/solo", headers=cookie)   # any other request: signed out as before
+        self.assertEqual((status, cookies), (401, []))                  # but the cookie is kept for /me
+        for _ in range(2):
+            status, body, cookies = self.raw("GET", "/me", headers=cookie)
+            self.assertEqual((status, body["reason"], body["disabled"], body["username"]),
+                             (403, "disabled", True, "banneduser"))
+            self.assertEqual(cookies, [])
+        self.server.accounts.set_disabled("banneduser", False)
+        status, body, _ = self.raw("GET", "/me", headers=cookie)
+        self.assertEqual((status, body["reason"]), (401, "not_logged_in"))
+
     def test_a_dead_cookie_is_refused_and_cleared(self) -> None:
         status, _, cookies = self.raw("GET", "/me", headers={"Cookie": "alchemy_session=nonsense"})
         self.assertEqual(status, 401)

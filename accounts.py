@@ -563,8 +563,13 @@ class AccountStore:
             expired = now - last >= SESSION_SECONDS or now - made >= SESSION_MAX_SECONDS
             if not expired and self._is_gone(key):
                 return None   # kept until it expires, so account_gone() gives the same answer every time it is asked
-            if expired or record is None or record["salt"] != salt or record.get("disabled") is True:
-                del self._sessions[token]  # expired, too old, damaged account, password reset, or disabled by an administrator
+            if not expired and record is not None and record.get("disabled") is True and salt in (record["salt"], "!" + record["salt"]):
+                # Kept so disabled_session() can go on answering. The "!" (never part of a salt) stops it from
+                # logging anyone in again, even after the account is enabled.
+                self._sessions[token] = (key, "!" + record["salt"], last, made)
+                return None
+            if expired or record is None or record["salt"] != salt:
+                del self._sessions[token]  # expired, too old, damaged account, password reset, or disabled and enabled again
                 return None
             self._sessions[token] = (key, salt, now, made)
             return str(record["name"])
@@ -585,6 +590,23 @@ class AccountStore:
             key, _, last, made = entry
             now = self._clock()
             return now - last < SESSION_SECONDS and now - made < SESSION_MAX_SECONDS and self._is_gone(key)
+
+    def disabled_session(self, token: object) -> str | None:
+        """The username, if this is an unexpired session of an account that is disabled now; else None."""
+        if not isinstance(token, str):
+            return None
+        with self._lock:
+            entry = self._sessions.get(token)
+            if entry is None:
+                return None
+            key, salt, last, made = entry
+            now = self._clock()
+            record = self._peek().get(key)
+            if now - last >= SESSION_SECONDS or now - made >= SESSION_MAX_SECONDS or record is None \
+                    or record.get("disabled") is not True or salt not in (record["salt"], "!" + record["salt"]):
+                return None
+            self._sessions[token] = (key, "!" + record["salt"], last, made)
+            return str(record["name"])
 
     def export_sessions(self) -> list[dict[str, Any]]:
         """Logged-in sessions as ages, so a restarted server (see hotreload.py) can keep everyone logged in."""

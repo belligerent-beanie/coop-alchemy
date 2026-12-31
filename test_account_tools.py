@@ -316,7 +316,7 @@ class AccountEndpointTests(unittest.TestCase):
     def test_disabling_and_enabling_an_account(self) -> None:
         name, session = self.user()
         self.assertEqual(call(self.port, "POST", "/ops/accounts/disable", {"username": name})[0], 200)
-        self.assertEqual(self.as_user(session, "GET", "/me")[0], 401)
+        self.assertEqual(self.as_user(session, "GET", "/me")[0], 403)
         status, data = call(self.port, "POST", "/login", {"username": name, "password": f"password-{name}"}, headers={"X-Session": ""})
         self.assertEqual((status, "disabled" in data["error"]), (403, True))
         self.assertTrue(any(row["name"] == name and row["disabled"] for row in call(self.port, "GET", "/ops/accounts")[1]["accounts"]))

@@ -640,7 +640,7 @@ class Handler(BaseHTTPRequestHandler):
         token, from_cookie = self._session_token()
         name = accounts.username(token)
         if name is None:
-            if from_cookie:
+            if from_cookie and accounts.disabled_session(token) is None:   # a disabled one is still needed by GET /me
                 self._clear_session_cookie()   # the server forgot this session: stop sending it
             if accounts.account_gone(token):
                 raise GameError(401, "that account no longer exists", reason="no_account")
@@ -734,8 +734,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/verify":
                 self._static("verify.html")
             elif path == "/me":
-                username = self._user()
                 accounts = self.server.accounts
+                disabled = accounts.disabled_session(self._session_token()[0])
+                if disabled is not None:   # only /me says this: Fairy Chess has to tell a ban from a sign-out
+                    self._json(403, {"error": "this account has been disabled by an administrator", "reason": "disabled",
+                                     "disabled": True, "username": disabled})
+                    return
+                username = self._user()
                 self._json(200, {"username": username, "admin": accounts.is_admin(username),
                                  "designer": accounts.is_designer(username),
                                  "must_change_password": accounts.must_change_password(username),
