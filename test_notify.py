@@ -66,7 +66,7 @@ class AccountNoticeTests(unittest.TestCase):
         self.assertEqual(len(self.received), 2)
 
     def test_nothing_is_sent_without_an_address_a_secret_and_http(self) -> None:
-        for url, secret in (("", "s3cret"), (self.url, ""), ("file:///etc/passwd", "s3cret")):
+        for url, secret in (("", "s3cret"), (self.url, ""), ("file:///etc/passwd", "s3cret"), ("http://[::1", "s3cret")):
             self.settings(url, secret)
             self.assertFalse(notify.account_changed("ann", True))
         self.assertEqual(self.received, [])

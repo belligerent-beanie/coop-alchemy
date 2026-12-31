@@ -36,7 +36,11 @@ def account_changed(username: str, disabled: bool) -> bool:
     url, secret = os.environ.get(URL_VARIABLE, ""), os.environ.get(SECRET_VARIABLE, "")
     if not url:
         return False
-    if not secret or urlsplit(url).scheme not in ("http", "https"):
+    try:
+        scheme = urlsplit(url).scheme   # raises ValueError on an address such as "http://[::1"
+    except ValueError:
+        scheme = ""
+    if not secret or scheme not in ("http", "https"):
         log.warning("account notice not sent: it needs an http(s) address in ALCHEMY_ACCOUNT_NOTIFY_URL, and a shared "
                     "key in the matching _SECRET setting")
         return False
