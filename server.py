@@ -148,6 +148,7 @@ from invites import InviteStore
 from mailer import MailConfigError, Mailer, verification_message
 from metrics import Metrics, metrics_loop
 from namefilter import NameFilter
+from notify import account_changed
 from patches import PatchError, PatchStore
 from pictures import PictureIndex, slugify
 from pool import PoolError, load_pool
@@ -631,6 +632,8 @@ class Handler(BaseHTTPRequestHandler):
     def _user(self) -> str:
         """The username of the logged-in caller (401 if there is no valid session).
 
+        The 401 says why in "reason": "no_account" if the session's account has been deleted, else "not_logged_in".
+
         An account whose password an administrator reset (a temporary one) can do nothing else until its owner has chosen a new
         password (403), so the temporary password is not a working login for anyone who learned it.
         """
@@ -638,9 +641,11 @@ class Handler(BaseHTTPRequestHandler):
         token, from_cookie = self._session_token()
         name = accounts.username(token)
         if name is None:
-            if from_cookie:
+            if from_cookie and accounts.disabled_session(token) is None:   # a disabled one is still needed by GET /me
                 self._clear_session_cookie()   # the server forgot this session: stop sending it
-            raise GameError(401, "please log in")
+            if accounts.account_gone(token):
+                raise GameError(401, "that account no longer exists", reason="no_account")
+            raise GameError(401, "please log in", reason="not_logged_in")
         if (not from_cookie and token and self.headers.get("Sec-Fetch-Site") == "same-origin"
                 and SESSION_COOKIE not in self.headers.get("Cookie", "")):
             self._set_session_cookie(token)    # a browser still holding the old localStorage token moves over to the cookie
@@ -730,8 +735,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/verify":
                 self._static("verify.html")
             elif path == "/me":
-                username = self._user()
                 accounts = self.server.accounts
+                disabled = accounts.disabled_session(self._session_token()[0])
+                if disabled is not None:   # only /me says this: Fairy Chess has to tell a ban from a sign-out
+                    self._json(403, {"error": "this account has been disabled by an administrator", "reason": "disabled",
+                                     "disabled": True, "username": disabled})
+                    return
+                username = self._user()
                 self._json(200, {"username": username, "admin": accounts.is_admin(username),
                                  "designer": accounts.is_designer(username),
                                  "must_change_password": accounts.must_change_password(username),
@@ -1280,7 +1290,9 @@ class Handler(BaseHTTPRequestHandler):
             accounts.set_verified(username)
             return {}
         if action in ("enable", "disable"):
-            accounts.set_disabled(username, action == "disable")
+            name = accounts.set_disabled(username, action == "disable")
+            # On its own thread: a chess server that is down or slow must not hold up the ban.
+            threading.Thread(target=account_changed, args=(name, action == "disable"), daemon=True).start()
             if action == "disable":
                 server.registry.evict_account(username)   # their login stops at once; so does their seat in a running game
             return {}

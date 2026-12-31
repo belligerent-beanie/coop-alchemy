@@ -73,15 +73,18 @@ RENAMED = {"land": "ground"}
 class GameError(Exception):
     """An error that maps directly onto an HTTP status and message."""
 
-    def __init__(self, status: int, message: str, details: list[dict[str, str]] | None = None) -> None:
+    def __init__(self, status: int, message: str, details: list[dict[str, str]] | None = None,
+                 reason: str | None = None) -> None:
         super().__init__(message)
+        self.reason = reason     # a fixed word for programs, where one status covers different cases
         self.status = status
         self.message = message
         self.details = details   # which fields of a request were of the wrong type (api.py)
 
     def reply(self) -> dict[str, Any]:
         """The body of the refusal: "error" is for the player to read."""
-        return {"error": self.message, **({"problems": self.details} if self.details else {})}
+        return {"error": self.message, **({"problems": self.details} if self.details else {}),
+                **({"reason": self.reason} if self.reason else {})}
 
 
 @dataclass(frozen=True)

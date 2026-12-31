@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import queue
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from accounts import AccountStore
 from drafts import DraftStore
@@ -316,7 +318,7 @@ class AccountEndpointTests(unittest.TestCase):
     def test_disabling_and_enabling_an_account(self) -> None:
         name, session = self.user()
         self.assertEqual(call(self.port, "POST", "/ops/accounts/disable", {"username": name})[0], 200)
-        self.assertEqual(self.as_user(session, "GET", "/me")[0], 401)
+        self.assertEqual(self.as_user(session, "GET", "/me")[0], 403)
         status, data = call(self.port, "POST", "/login", {"username": name, "password": f"password-{name}"}, headers={"X-Session": ""})
         self.assertEqual((status, "disabled" in data["error"]), (403, True))
         self.assertTrue(any(row["name"] == name and row["disabled"] for row in call(self.port, "GET", "/ops/accounts")[1]["accounts"]))
@@ -325,6 +327,14 @@ class AccountEndpointTests(unittest.TestCase):
                               headers={"X-Session": ""})[0], 200)
         self.assertEqual(call(self.port, "POST", "/ops/accounts/disable", {"username": "no-such-person"})[0], 404)
         self.assertEqual(call(self.port, "POST", "/ops/accounts/disable", {})[0], 400)
+
+    def test_the_operations_page_tells_fairy_chess_of_a_ban_and_its_end(self) -> None:
+        name, _ = self.user()
+        told: queue.Queue[tuple[str, bool]] = queue.Queue()
+        with mock.patch("server.account_changed", lambda *change: told.put(change)):
+            for action in ("disable", "enable"):
+                self.assertEqual(call(self.port, "POST", f"/ops/accounts/{action}", {"username": name.upper()})[0], 200)
+                self.assertEqual(told.get(timeout=5), (name, action == "disable"))
 
     def test_a_temporary_password_forces_a_change(self) -> None:
         name, session = self.user()

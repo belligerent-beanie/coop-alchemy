@@ -71,6 +71,20 @@ the exact commands and a check are in [LAUNCH.md](LAUNCH.md). Tick as you go.
       or the "lobby was full" count climbs, that is the trigger to start on capacity (DEPLOYMENT.md, "Watching it live").
 - [ ] Decide when to switch off the Windows live server for good.
 
+## Fairy Chess connection (draft PR #158, not merged or deployed)
+
+`GET /me` now tells apart signed-out, deleted and disabled accounts, and disabling or re-enabling an account can notify Fairy Chess
+(see API.md).
+
+- [ ] **Pass the note to the chess session**, and check it adds the `Authorization: Bearer` check on its notice address (new since its proposal).
+- [ ] **Set the secret:** `ALCHEMY_ACCOUNT_NOTIFY_URL` (`http://chess:8101/account`) and `ALCHEMY_ACCOUNT_NOTIFY_SECRET` for coop-alchemy, and the
+      same secret for chess (`openssl rand -hex 32` makes one). Without both, no notice is sent.
+- [ ] **Network:** `chess:8101` only resolves when chess is a service on the same Docker network; `docker-compose.yml` has none yet. A server run
+      directly on this PC needs a different address.
+- [ ] **Try it for real:** disable a test account during an online chess game, then enable it again. Not yet tried against chess or in Docker.
+- [ ] **Privacy page:** read the new Fairy Chess wording (chess may be told your username on disable or re-enable).
+- [ ] **Merge PR #158** around the time Fairy Chess is deployed, once its checks pass.
+
 ## What I can do when you say go
 
 Anything marked "code side done" above can be redone or changed on request. Ones that are waiting on you: checking the tunnel and server once they

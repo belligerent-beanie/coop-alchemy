@@ -25,7 +25,7 @@ GROUPS: dict[str, tuple[str, str]] = {
              "aigen categories pictures icons drafts routes models patches"),
     "accounts": ("accounts, invites, signup, profiles, stored records, inactive accounts, terms",
                  "accounts_cache account_cap account_tools profiles records invites signup_checks inactive_accounts terms "
-                 "login_redirect"),
+                 "login_redirect notify"),
     "security": ("hardening, name filtering and reports, safe paths",
                  "security safety safepaths hand_parsers"),
     "ops": ("running the server: backups, deploys, the supervisor, reload, logs (the slow group)",

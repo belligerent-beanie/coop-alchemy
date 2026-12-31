@@ -38,6 +38,7 @@ from drafts import DraftStore
 from erasure import erase_account
 from iconstore import IconStore
 from invites import InviteStore
+from notify import account_changed
 from prizes import PrizeStore
 from profiles import ProfileStore
 from reports import ReportStore
@@ -137,7 +138,7 @@ def main(argv: list[str]) -> int:
             store.set_verified(args.username)
             print(f"{args.username!r} can now log in.")
         elif args.command in ("disable", "enable"):
-            store.set_disabled(args.username, args.command == "disable")
+            account_changed(store.set_disabled(args.username, args.command == "disable"), args.command == "disable")
             print(f"{args.username!r} is {'now locked out' if args.command == 'disable' else 'allowed in again'}.")
         elif args.command == "list":
             names = store.usernames()

@@ -45,9 +45,12 @@ services:
       - "--require-invite"
       - "--contact"
       - "${CONTACT_ADDRESS:-}"
-    # Optional gates (see DEPLOYMENT.md): add "--turnstile-site-key", "<key>" above and uncomment the secret below.
-    # environment:
-    #   - TURNSTILE_SECRET_KEY=${TURNSTILE_SECRET_KEY}
+    environment:
+      # Tell Fairy Chess when an account is disabled or enabled again (API.md). Both empty: nothing is sent.
+      - ALCHEMY_ACCOUNT_NOTIFY_URL=${ALCHEMY_ACCOUNT_NOTIFY_URL:-}
+      - ALCHEMY_ACCOUNT_NOTIFY_SECRET=${ALCHEMY_ACCOUNT_NOTIFY_SECRET:-}
+      # Optional gates (see DEPLOYMENT.md): add "--turnstile-site-key", "<key>" above and uncomment the secret below.
+      # - TURNSTILE_SECRET_KEY=${TURNSTILE_SECRET_KEY}
 
   tunnel:
     image: cloudflare/cloudflared:2026.11.1   # pinned so an update never surprises you; bump it on purpose (releases: github.com/cloudflare/cloudflared)

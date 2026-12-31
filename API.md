@@ -13,6 +13,11 @@ this file in the same commit (and add a line to the [change log](#change-log)).
   the wrong type also carries `"problems": [{"field", "problem"}]`. Field by field: [API_MODELS.md](API_MODELS.md). Statuses used: `400` bad or missing
   input, `401` not logged in (or a wrong password), `403` not allowed, `404` not found, `409` conflict (name taken, game full,
   limits), `429` too many attempts (see Limits), `500` the server could not save, `503` the human check is unavailable.
+- **Why a session was refused.** A `401` from a request marked *session* also carries `"reason"`: `no_account` (the session was
+  real, but its account has since been deleted) or `not_logged_in` (anything else: no session, an unknown or expired one,
+  logged out, password changed). A disabled account's session is `401` too, except on `GET /me` (see Accounts). Read `reason`, not the `error` text. `no_account` is given until the session
+  would have expired; a browser is told to drop its cookie with the first one, so its later requests say `not_logged_in`, and so
+  does everything after a server restart (a hot reload keeps it). `POST /login` never says whether a username exists.
 - **Logging in.** `POST /register` or `POST /login` returns a session token, and also sets it as an `HttpOnly; SameSite=Lax` cookie
   (`alchemy_session`, `Secure` over HTTPS), which is what the web pages use. API clients send the token as the header `X-Session: <token>` on every
   request marked *session* below (the header wins if both are sent). `POST /logout` and `POST /account/delete` clear the cookie. Sessions end after 24 hours without use, 14 days after they were made (however often they are used), when the account's password changes, or when the
@@ -74,7 +79,7 @@ this file in the same commit (and add a line to the [change log](#change-log)).
 | `POST /register` | none | `{"username", "password"}` plus, when the server asks for them (see `/auth-config`), `"invite"` (a single-use invite code), `"captcha"` (the Turnstile answer) and `"email"`. Returns `{"session", "username"}`, or `{"verify_email": true, "username"}` when the account must first confirm its email (no session yet). Errors: `400` invalid username, password or email; `400` also when the username contains a blocked word ("that username is not allowed", which never says which word); `403` invalid invite code; `409` name or email taken; `429`; `503` human check unavailable. |
 | `POST /login` | none | `{"username", "password"}` → `{"session", "username"}`, plus `"must_change_password": true` when an administrator gave the account a temporary password (the page then asks for a new one). Errors: `401` wrong username or password; `403` the email is not confirmed yet, or the account was disabled by an administrator (said only once the password is right); `429` too many attempts or locked. |
 | `POST /logout` | session | `{}` → `{}`. Ends that session. |
-| `GET /me` | session | `{"username", "admin", "designer", "must_change_password", "password_breached"}` (`designer` is true for accounts marked with `accounts_admin.py make-designer`: the Icon studio and previewed design patches are open to them) (the last is true when the password was found in a public data breach at login; see `--no-breach-check`). |
+| `GET /me` | session | `{"username", "admin", "designer", "must_change_password", "password_breached"}` (`designer` is true for accounts marked with `accounts_admin.py make-designer`: the Icon studio and previewed design patches are open to them) (the last is true when the password was found in a public data breach at login; see `--no-breach-check`). Fairy Chess's server, on the same domain, also calls this with the `alchemy_session` cookie to decide who may play online: it relies on `username`, `must_change_password`, `401` (with `reason`: `no_account` or `not_logged_in`, see Conventions), the `403` below and the cookie's name, so change those only together with it. A session of an account that is disabled gets `403` `{"error", "reason": "disabled", "disabled": true, "username"}` instead, every time it asks until the session would have expired or the account is enabled again (after which it is `401`: log in again). |
 | `POST /verify-email` | none | `{"token"}` → `{"username"}`: confirms the email address the link was sent to. `400` if the token is wrong, used or older than 24 hours. |
 | `POST /resend-verification` | none | `{"email"}` → `{"ok": true}`, always the same answer whether or not such an account exists. `404` ("email verification is not switched on") when the server does not use email verification. |
 | `POST /account/change-password` | session | `{"current", "new"}` → `{"session"}`. Checks the current password (`403` if it is wrong, never `401`, which only ever means "no valid login"; wrong ones count toward the lockout and the login limit), then sets the new one and ends every other login of the account; the returned session replaces the caller's. Also clears a temporary-password flag. `400` for a weak new password. |
@@ -269,12 +274,21 @@ and names, never password hashes, email addresses, login tokens or client addres
 Command-line options (`python server.py --help`) are described in the README's options table and in `DEPLOYMENT.md`. A test
 checks that every option the server accepts appears in the README.
 
+### Notice to Fairy Chess of a disabled account
+
+Off unless both environment variables are set for the server (and for `accounts_admin.py`): `ALCHEMY_ACCOUNT_NOTIFY_URL` and
+`ALCHEMY_ACCOUNT_NOTIFY_SECRET`. When an account is disabled or enabled again, from the operations page or the command line,
+`POST <url>` is sent with `Authorization: Bearer <secret>` and `{"username", "disabled"}` (`username` spelled as `GET /me`
+gives it). The receiver must refuse a wrong or missing secret and should answer `204`. There is one try, of at most 2 seconds,
+and a failure never stops the change; `GET /me` covers a missed notice.
+
 ## Change log
 
 - **2026-12 (daily challenge kept)**: `/daily`, `/daily/history`, `/daily/start` and `/daily/reveal` are back next to the prize challenge, without boards, winners or hint rewards. `daily` in the `snapshot`, the `daily_done` event, and `daily_entries` after deleting an account.
 
 Newest first. Add a line whenever an endpoint, event, status code or option is added, changed or removed.
 
+- **2027-01 (why a 401)**: `reason` (`no_account` or `not_logged_in`) in the `401` of every *session* request; `GET /me` answers `403` with `"disabled": true` for a disabled account's session; a notice can be sent when an account is disabled or enabled (see Server options).
 - **2026-11 (guides)**: `GET /guides`; `?guide=<name>` on the pages that hold a guide.
 - **2026-11 (small fixes)**: `GET /favicon.ico`; `GET /icons/design` answers `{"design": null}` instead of `404` when nothing is saved.
 - **2026-11 (icon set)**: `GET /icons/set`; `GET /icons?element=<id>`.
