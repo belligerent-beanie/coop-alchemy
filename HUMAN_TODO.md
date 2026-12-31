@@ -82,7 +82,6 @@ the exact commands and a check are in [LAUNCH.md](LAUNCH.md). Tick as you go.
 - [ ] **Network:** `chess:8101` only resolves when chess is a service on the same Docker network; `docker-compose.yml` has none yet. A server run
       directly on this PC needs a different address.
 - [ ] **Try it for real:** disable a test account during an online chess game, then enable it again. Not yet tried against chess or in Docker.
-- [ ] **Look in a browser:** a disabled account opening the home page should land on the login page.
 - [ ] **Privacy page:** read the new Fairy Chess wording (chess may be told your username on disable or re-enable).
 - [ ] **Merge PR #158** around the time Fairy Chess is deployed, once its checks pass.
 
