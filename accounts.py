@@ -718,8 +718,8 @@ class AccountStore:
             record = self._peek().get(key_of(username))
             return bool(record and record.get("must_change") is True)
 
-    def set_disabled(self, username: str, disabled: bool) -> None:
-        """Lock an account out (its sessions stop working at once) or let it back in. Nothing is deleted."""
+    def set_disabled(self, username: str, disabled: bool) -> str:
+        """Lock an account out (its sessions stop working at once) or let it back in. Nothing is deleted. Returns the name as registered."""
         key = key_of(username)
         with self._lock:
             accounts = self._load()
@@ -730,6 +730,7 @@ class AccountStore:
             else:
                 accounts[key].pop("disabled", None)
             self._save(accounts)
+            return str(accounts[key]["name"])
 
     def is_disabled(self, username: str) -> bool:
         with self._lock:

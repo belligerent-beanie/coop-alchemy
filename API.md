@@ -274,13 +274,21 @@ and names, never password hashes, email addresses, login tokens or client addres
 Command-line options (`python server.py --help`) are described in the README's options table and in `DEPLOYMENT.md`. A test
 checks that every option the server accepts appears in the README.
 
+### Notice to Fairy Chess of a disabled account
+
+Off unless both environment variables are set for the server (and for `accounts_admin.py`): `ALCHEMY_ACCOUNT_NOTIFY_URL` and
+`ALCHEMY_ACCOUNT_NOTIFY_SECRET`. When an account is disabled or enabled again, from the operations page or the command line,
+`POST <url>` is sent with `Authorization: Bearer <secret>` and `{"username", "disabled"}` (`username` spelled as `GET /me`
+gives it). The receiver must refuse a wrong or missing secret and should answer `204`. There is one try, of at most 2 seconds,
+and a failure never stops the change; `GET /me` covers a missed notice.
+
 ## Change log
 
 - **2026-12 (daily challenge kept)**: `/daily`, `/daily/history`, `/daily/start` and `/daily/reveal` are back next to the prize challenge, without boards, winners or hint rewards. `daily` in the `snapshot`, the `daily_done` event, and `daily_entries` after deleting an account.
 
 Newest first. Add a line whenever an endpoint, event, status code or option is added, changed or removed.
 
-- **2027-01 (why a 401)**: `reason` (`no_account` or `not_logged_in`) in the `401` of every *session* request; `GET /me` answers `403` with `"disabled": true` for a disabled account's session.
+- **2027-01 (why a 401)**: `reason` (`no_account` or `not_logged_in`) in the `401` of every *session* request; `GET /me` answers `403` with `"disabled": true` for a disabled account's session; a notice can be sent when an account is disabled or enabled (see Server options).
 - **2026-11 (guides)**: `GET /guides`; `?guide=<name>` on the pages that hold a guide.
 - **2026-11 (small fixes)**: `GET /favicon.ico`; `GET /icons/design` answers `{"design": null}` instead of `404` when nothing is saved.
 - **2026-11 (icon set)**: `GET /icons/set`; `GET /icons?element=<id>`.

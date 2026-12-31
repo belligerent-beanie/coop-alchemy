@@ -148,6 +148,7 @@ from invites import InviteStore
 from mailer import MailConfigError, Mailer, verification_message
 from metrics import Metrics, metrics_loop
 from namefilter import NameFilter
+from notify import account_changed
 from patches import PatchError, PatchStore
 from pictures import PictureIndex, slugify
 from pool import PoolError, load_pool
@@ -1289,7 +1290,9 @@ class Handler(BaseHTTPRequestHandler):
             accounts.set_verified(username)
             return {}
         if action in ("enable", "disable"):
-            accounts.set_disabled(username, action == "disable")
+            name = accounts.set_disabled(username, action == "disable")
+            # On its own thread: a chess server that is down or slow must not hold up the ban.
+            threading.Thread(target=account_changed, args=(name, action == "disable"), daemon=True).start()
             if action == "disable":
                 server.registry.evict_account(username)   # their login stops at once; so does their seat in a running game
             return {}
