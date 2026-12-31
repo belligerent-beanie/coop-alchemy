@@ -1,8 +1,8 @@
 """Which tests belong together, and which of them a changed file needs. Used by run_tests.py.
 
 GROUPS puts every test_*.py in exactly one group. NARROW lists the files whose effect is limited to some groups; a file that is
-not listed runs everything, so forgetting an entry costs time, not coverage. A module that anything but server.py imports is never
-listed: tests reach it through its importer. CI runs everything. test_testgroups.py checks these rules.
+not listed runs everything, so forgetting an entry costs time, not coverage. A module imported by core code (an unlisted module other
+than server.py) is never listed: tests reach it through its importer. CI runs everything. test_testgroups.py checks these rules.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ NARROW: tuple[tuple[str, str], ...] = (
     ("static/*", "play accounts security book repo"),
     ("aigen/fake_lmstudio.py", "book security"),
     ("aigen/*", "book"),
-    ("accounts_admin.py", "accounts play ops security"),
+    ("accounts_admin.py", "accounts play ops security repo"),
     ("bench_cursor.py", "ops repo"),
     ("bench_load.py", "repo"),
     ("bots.py", "play"),
@@ -66,7 +66,7 @@ NARROW: tuple[tuple[str, str], ...] = (
     ("net_check.py", "connections repo"),
     ("ops/preview.py", "ops repo"),
     ("ops/sonar_issues.py", "repo"),
-    ("ops/*", "ops repo security"),
+    ("ops/*", "ops repo security challenges"),
     ("patches.py", "book play ops repo accounts"),
     ("players.py", "accounts"),
     ("recipe_flowchart.py", "play security"),

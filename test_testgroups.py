@@ -13,6 +13,14 @@ import testgroups
 from testgroups import GROUPS, HERE, NARROW, groups_for
 
 
+def imported(text: str) -> set[str]:
+    """The modules a file imports at top level, including `mod` in `from package import mod`."""
+    found = set(re.findall(r"^(?:from|import)\s+([\w.]+)", text, re.MULTILINE))
+    for package, names in re.findall(r"^from\s+([\w.]+)\s+import\s+\(?([\w ,]+)", text, re.MULTILINE):
+        found.update(f"{package}.{name.split()[0]}" for name in names.split(",") if name.strip())
+    return found
+
+
 class Groups(unittest.TestCase):
     def test_every_test_file_is_in_exactly_one_group(self):
         listed = [module for group in GROUPS for module in testgroups.tests_in(group)]
@@ -25,7 +33,7 @@ class Groups(unittest.TestCase):
     def test_a_test_that_imports_a_narrow_module_is_in_one_of_its_groups(self):
         for test in HERE.glob("test_*.py"):
             text = test.read_text(encoding="utf-8")
-            for dotted in re.findall(r"^(?:from|import)\s+([\w.]+)", text, re.MULTILINE):
+            for dotted in imported(text):
                 path = dotted.replace(".", "/") + ".py"
                 if (HERE / path).is_file() and not dotted.startswith("test"):
                     self.assertIn(testgroups.group_of(test.stem), groups_for(path), f"{test.name} imports {path}")
@@ -48,7 +56,7 @@ class Groups(unittest.TestCase):
                 and groups_for(f.name) == set(GROUPS)]
         for importer in core:
             text = importer.read_text(encoding="utf-8")
-            for name in re.findall(r"^\s*(?:from|import)\s+(\w+)", text, re.MULTILINE):
+            for name in (dotted.replace(".", "/") for dotted in imported(text)):
                 self.assertNotIn(f"{name}.py", narrow, f"{importer.name} imports {name}.py, so it cannot be narrow")
 
 
