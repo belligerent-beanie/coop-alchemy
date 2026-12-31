@@ -631,6 +631,8 @@ class Handler(BaseHTTPRequestHandler):
     def _user(self) -> str:
         """The username of the logged-in caller (401 if there is no valid session).
 
+        The 401 says why in "reason": "no_account" if the session's account has been deleted, else "not_logged_in".
+
         An account whose password an administrator reset (a temporary one) can do nothing else until its owner has chosen a new
         password (403), so the temporary password is not a working login for anyone who learned it.
         """
@@ -640,7 +642,9 @@ class Handler(BaseHTTPRequestHandler):
         if name is None:
             if from_cookie:
                 self._clear_session_cookie()   # the server forgot this session: stop sending it
-            raise GameError(401, "please log in")
+            if accounts.account_gone(token):
+                raise GameError(401, "that account no longer exists", reason="no_account")
+            raise GameError(401, "please log in", reason="not_logged_in")
         if (not from_cookie and token and self.headers.get("Sec-Fetch-Site") == "same-origin"
                 and SESSION_COOKIE not in self.headers.get("Cookie", "")):
             self._set_session_cookie(token)    # a browser still holding the old localStorage token moves over to the cookie

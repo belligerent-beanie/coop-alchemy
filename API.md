@@ -13,6 +13,11 @@ this file in the same commit (and add a line to the [change log](#change-log)).
   the wrong type also carries `"problems": [{"field", "problem"}]`. Field by field: [API_MODELS.md](API_MODELS.md). Statuses used: `400` bad or missing
   input, `401` not logged in (or a wrong password), `403` not allowed, `404` not found, `409` conflict (name taken, game full,
   limits), `429` too many attempts (see Limits), `500` the server could not save, `503` the human check is unavailable.
+- **Why a session was refused.** A `401` from a request marked *session* also carries `"reason"`: `no_account` (the session was
+  real, but its account has since been deleted) or `not_logged_in` (anything else: no session, an unknown or expired one,
+  logged out, password changed, account disabled). Read `reason`, not the `error` text. `no_account` is given until the session
+  would have expired; a browser is told to drop its cookie with the first one, so its later requests say `not_logged_in`, and so
+  does everything after a server restart (a hot reload keeps it). `POST /login` never says whether a username exists.
 - **Logging in.** `POST /register` or `POST /login` returns a session token, and also sets it as an `HttpOnly; SameSite=Lax` cookie
   (`alchemy_session`, `Secure` over HTTPS), which is what the web pages use. API clients send the token as the header `X-Session: <token>` on every
   request marked *session* below (the header wins if both are sent). `POST /logout` and `POST /account/delete` clear the cookie. Sessions end after 24 hours without use, 14 days after they were made (however often they are used), when the account's password changes, or when the
@@ -275,6 +280,7 @@ checks that every option the server accepts appears in the README.
 
 Newest first. Add a line whenever an endpoint, event, status code or option is added, changed or removed.
 
+- **2027-01 (why a 401)**: `reason` (`no_account` or `not_logged_in`) in the `401` of every *session* request.
 - **2026-11 (guides)**: `GET /guides`; `?guide=<name>` on the pages that hold a guide.
 - **2026-11 (small fixes)**: `GET /favicon.ico`; `GET /icons/design` answers `{"design": null}` instead of `404` when nothing is saved.
 - **2026-11 (icon set)**: `GET /icons/set`; `GET /icons?element=<id>`.

@@ -560,12 +560,31 @@ class AccountStore:
             key, salt, last, made = entry
             now = self._clock()
             record = self._peek().get(key)
-            if now - last >= SESSION_SECONDS or now - made >= SESSION_MAX_SECONDS \
-                    or record is None or record["salt"] != salt or record.get("disabled") is True:
-                del self._sessions[token]  # expired, too old, deleted account, password reset, or disabled by an administrator
+            expired = now - last >= SESSION_SECONDS or now - made >= SESSION_MAX_SECONDS
+            if not expired and self._is_gone(key):
+                return None   # kept until it expires, so account_gone() gives the same answer every time it is asked
+            if expired or record is None or record["salt"] != salt or record.get("disabled") is True:
+                del self._sessions[token]  # expired, too old, damaged account, password reset, or disabled by an administrator
                 return None
             self._sessions[token] = (key, salt, now, made)
             return str(record["name"])
+
+    def _is_gone(self, key: str) -> bool:
+        """True if there is no account under this key; a damaged record still counts as one (call with the lock held)."""
+        accounts = self._peek()
+        return key not in accounts and key not in accounts.damaged
+
+    def account_gone(self, token: object) -> bool:
+        """True if this is an unexpired session of an account that has since been deleted."""
+        if not isinstance(token, str):
+            return False
+        with self._lock:
+            entry = self._sessions.get(token)
+            if entry is None:
+                return False
+            key, _, last, made = entry
+            now = self._clock()
+            return now - last < SESSION_SECONDS and now - made < SESSION_MAX_SECONDS and self._is_gone(key)
 
     def export_sessions(self) -> list[dict[str, Any]]:
         """Logged-in sessions as ages, so a restarted server (see hotreload.py) can keep everyone logged in."""
