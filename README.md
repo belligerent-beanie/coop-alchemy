@@ -662,10 +662,15 @@ delete its files; to drop it, switch it off or delete it.
 
 ```
 python3 run_tests.py            # everything; the last lines say which tests failed and why
+python3 run_tests.py --changed  # only the groups your changes since origin/main can affect
+python3 run_tests.py play book  # one or more groups (--list shows them)
 python3 run_tests.py --failed   # only what failed last time
 python3 run_tests.py test_bots  # one module, class or test (-x stops at the first failure)
 python3 -m unittest discover    # the plain runner
 ```
+
+The groups are in `testgroups.py`, which also says which groups a changed file needs. A file it does not list (the server, the
+game logic, anything new) runs everything, and CI always runs everything. A new test file has to be added to a group.
 
 `run_tests.py` keeps each test's output and the full tracebacks in `test-output.log`, so the screen only holds the verdict.
 
