@@ -1,7 +1,8 @@
 """Which tests belong together, and which of them a changed file needs. Used by run_tests.py.
 
 GROUPS puts every test_*.py in exactly one group. NARROW lists the files whose effect is limited to some groups; a file that is
-not listed runs everything, so forgetting an entry costs time and never skips a test. test_testgroups.py checks both tables.
+not listed runs everything, so forgetting an entry costs time, not coverage. A module that anything but server.py imports is never
+listed: tests reach it through its importer. CI runs everything. test_testgroups.py checks these rules.
 """
 from __future__ import annotations
 
@@ -57,12 +58,6 @@ NARROW: tuple[tuple[str, str], ...] = (
     ("breach.py", "security"),
     ("captcha.py", "accounts"),
     ("cast.py", "play"),
-    ("categories.json", "play book repo security connections"),
-    ("categories.py", "play book repo security connections"),
-    ("notes.json", "play book repo security connections"),
-    ("notes.py", "play book repo security connections"),
-    ("challenges.py", "challenges"),
-    ("emotes.py", "play repo"),
     ("hotreload.py", "ops"),
     ("reload.py", "ops"),
     ("image_check.py", "security book"),
@@ -73,13 +68,9 @@ NARROW: tuple[tuple[str, str], ...] = (
     ("ops/sonar_issues.py", "repo"),
     ("ops/*", "ops repo security"),
     ("patches.py", "book play ops repo accounts"),
-    ("pictures.py", "book"),
     ("players.py", "accounts"),
-    ("pool.py", "book challenges"),
-    ("race.py", "play"),
     ("recipe_flowchart.py", "play security"),
     ("recipe_report.py", "play security"),
-    ("routes.py", "challenges play book"),
     ("touch_check.py", "repo"),
     ("validate_recipes.py", "security"),
     ("wishlist.txt", "book"),
@@ -118,7 +109,7 @@ def groups_for(path: str) -> set[str]:
 def changed_files(base: str = "origin/main") -> list[str] | None:
     """Files that differ from where this branch left `base`, including uncommitted and new ones; None if git cannot say."""
     def git(*args: str) -> list[str]:
-        out = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=HERE, capture_output=True, text=True,
+        out = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=HERE, capture_output=True, text=True,  # noqa: S603, S607 - fixed git args
                              encoding="utf-8", check=True, timeout=60)
         return out.stdout.splitlines()
     try:

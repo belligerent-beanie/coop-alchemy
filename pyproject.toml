@@ -30,7 +30,6 @@ ignore = [
 "net_check.py" = ["S"]             # a developer tool like touch_check.py: throwaway accounts, fixed commands
 "ops/*" = ["S603", "S607"]          # operator tools run fixed argument lists (git, schtasks, python), never user input
 "recipe_flowchart.py" = ["S603"]
-"testgroups.py" = ["S603", "S607"]      # asks git which files changed, with fixed arguments
 "reload.py" = ["S603"]
 
 [tool.coverage.run]

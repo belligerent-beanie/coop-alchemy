@@ -23,7 +23,7 @@ already made about them.
      duplication. Keep the public names and signatures that other modules or tests use.
 4. Check your work:
    - `ruff check .` must pass.
-   - `python3 run_tests.py --changed` must pass (CI runs the whole suite). If you changed behaviour, add or update a test (`test_*.py` in the root).
+   - `python3 run_tests.py` must pass. If you changed behaviour, add or update a test (`test_*.py` in the root).
    - For JavaScript, `node --check <file>`.
 5. Commit on a new branch named `agent/issue-<n>`, push it, and open a pull request with `gh pr create`:
    - Title: what changed, in plain words (not the rule number alone).

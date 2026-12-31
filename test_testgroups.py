@@ -1,9 +1,14 @@
 """The test groups (testgroups.py) stay complete and agree with what the tests import."""
 from __future__ import annotations
 
+import contextlib
+import io
 import re
+import subprocess
 import unittest
+from unittest import mock
 
+import run_tests
 import testgroups
 from testgroups import GROUPS, HERE, NARROW, groups_for
 
@@ -33,7 +38,53 @@ class Groups(unittest.TestCase):
             self.assertEqual(groups_for(core), set(GROUPS), core)
 
     def test_a_borrowed_test_helper_runs_its_borrowers(self):
-        self.assertLess({"play", "connections", "accounts"}, groups_for("test_coop.py") | {""})
+        self.assertLessEqual({"play", "connections", "accounts"}, groups_for("test_coop.py"))
+
+    def test_no_narrow_module_is_imported_by_core_code(self):
+        narrow = {f.relative_to(HERE).as_posix() for f in [*HERE.glob("*.py"), *HERE.glob("*/*.py")]
+                  if not f.name.startswith("test_")}
+        narrow = {path for path in narrow if groups_for(path) != set(GROUPS)}
+        core = [f for f in HERE.glob("*.py") if f.name != "server.py" and not f.name.startswith("test_")
+                and groups_for(f.name) == set(GROUPS)]
+        for importer in core:
+            text = importer.read_text(encoding="utf-8")
+            for name in re.findall(r"^\s*(?:from|import)\s+(\w+)", text, re.MULTILINE):
+                self.assertNotIn(f"{name}.py", narrow, f"{importer.name} imports {name}.py, so it cannot be narrow")
+
+
+class Changed(unittest.TestCase):
+    def test_changed_files_joins_tracked_and_new_files(self):
+        replies = {"merge-base": "abc\n", "diff": "b.py\na.py\n", "ls-files": "new.py\n"}
+
+        def run(command, **_):
+            return subprocess.CompletedProcess(command, 0, stdout=replies[command[3]])
+        with mock.patch.object(testgroups.subprocess, "run", run):
+            self.assertEqual(testgroups.changed_files(), ["a.py", "b.py", "new.py"])
+
+    def test_changed_files_is_none_when_git_fails(self):
+        with mock.patch.object(testgroups.subprocess, "run", side_effect=OSError):
+            self.assertIsNone(testgroups.changed_files())
+
+    def select(self, files):
+        out = io.StringIO()
+        with mock.patch.object(testgroups, "changed_files", return_value=files), contextlib.redirect_stdout(out):
+            return run_tests.select_changed(), out.getvalue()
+
+    def test_select_changed(self):
+        self.assertEqual(self.select(["bots.py"])[0], testgroups.tests_in("play"))
+        self.assertEqual(self.select([])[0], [])
+        for files in (None, ["server.py"]):
+            selected, said = self.select(files)
+            self.assertIsNone(selected)
+            self.assertIn("running everything", said.lower())
+
+    def test_nothing_to_run_and_the_list(self):
+        out = io.StringIO()
+        with mock.patch.object(testgroups, "changed_files", return_value=["HUMAN_TODO.md"]), contextlib.redirect_stdout(out):
+            self.assertEqual(run_tests.main(["--changed"]), 0)
+            self.assertEqual(run_tests.main(["--list"]), 0)
+        self.assertIn("nothing to run", out.getvalue())
+        self.assertIn("connections", out.getvalue())
 
 
 if __name__ == "__main__":
